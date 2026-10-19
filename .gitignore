@@ -1,0 +1,23 @@
+# Dataset files
+*.csv
+*.xlsx
+*.xls
+
+# Saved machine learning models
+*.joblib
+*.pkl
+*.pickle
+
+# Python temporary files
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Environment and secrets
+.env
+.venv/
+venv/
+
+# System files
+.DS_Store
+Thumbs.db
