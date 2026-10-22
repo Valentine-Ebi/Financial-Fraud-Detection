@@ -21,7 +21,7 @@ The project uses a simulated financial transaction dataset containing transactio
 - Fraudulent transactions: 3,911
 - Fraud prevalence: approximately 0.079%
 
-The dataset is highly imbalanced. The dataset file is not included in this repository.
+The dataset is highly imbalanced. You can access the dataset using this link [https://www.kaggle.com/datasets/ealaxi/paysim1].
 
 ## Methodology
 
