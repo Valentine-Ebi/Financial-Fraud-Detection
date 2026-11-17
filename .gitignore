@@ -1,23 +1,28 @@
-# Dataset files
-*.csv
-*.xlsx
-*.xls
 
-# Saved machine learning models
-*.joblib
-*.pkl
-*.pickle
-
-# Python temporary files
+# Python cache files
 __pycache__/
 *.py[cod]
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Jupyter Notebook checkpoints
 .ipynb_checkpoints/
 
-# Environment and secrets
-.env
-.venv/
-venv/
+# Logs
+logs/
+*.log
 
-# System files
+# Raw and processed datasets
+Data/Raw/
+Data/Processed/
+
+# OS and editor files
 .DS_Store
 Thumbs.db
+.vscode/
+
+# Environment variables and secrets
+.env

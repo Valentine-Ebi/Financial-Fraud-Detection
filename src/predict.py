@@ -1,127 +1,189 @@
 
-import pandas as pd
-import numpy as np
-from pathlib import Path
 import joblib
+import numpy as np
+import pandas as pd
+
+from .config import (
+    PIPELINE_MODEL_PATH,
+    PIPELINE_SETTINGS_PATH
+)
+
+from .preprocessing import validate_transactions
+from .utils import setup_logger
 
 
-# Locate the project directory
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-
-# Define the saved model path
-MODEL_PATH = PROJECT_DIR / "Models" / "pre_transaction_xgboost_model.joblib"
+logger = setup_logger(__name__)
 
 
-def load_model_bundle(model_path=MODEL_PATH):
+def load_model_bundle():
     """
-    Load the saved fraud detection model bundle.
+    Load the trained fraud detection pipeline and its settings.
     """
 
-    if not model_path.is_file():
-        raise FileNotFoundError(
-            f"Model file not found: {model_path}"
+    try:
+        if not PIPELINE_MODEL_PATH.is_file():
+            raise FileNotFoundError(
+                f"Pipeline model not found: {PIPELINE_MODEL_PATH}"
+            )
+
+        if not PIPELINE_SETTINGS_PATH.is_file():
+            raise FileNotFoundError(
+                f"Pipeline settings not found: {PIPELINE_SETTINGS_PATH}"
+            )
+
+        pipeline = joblib.load(PIPELINE_MODEL_PATH)
+        settings = joblib.load(PIPELINE_SETTINGS_PATH)
+
+        # Validate the loaded pipeline
+        if not hasattr(pipeline, "predict_proba"):
+            raise TypeError(
+                "Loaded model does not support probability prediction."
+            )
+
+        if not hasattr(pipeline, "named_steps"):
+            raise TypeError(
+                "Loaded model is not a Scikit-learn Pipeline."
+            )
+
+        if "preprocessor" not in pipeline.named_steps:
+            raise ValueError(
+                "Pipeline is missing its preprocessing step."
+            )
+
+        if "classifier" not in pipeline.named_steps:
+            raise ValueError(
+                "Pipeline is missing its classifier step."
+            )
+
+        # Validate model settings
+        if not isinstance(settings, dict):
+            raise TypeError(
+                "Model settings must be stored as a dictionary."
+            )
+
+        required_settings = ["threshold", "features"]
+
+        missing_settings = [
+            key for key in required_settings
+            if key not in settings
+        ]
+
+        if missing_settings:
+            raise ValueError(
+                f"Missing model settings: {missing_settings}"
+            )
+
+        threshold = float(settings["threshold"])
+
+        if not np.isfinite(threshold) or not 0 <= threshold <= 1:
+            raise ValueError(
+                "Model decision threshold must be between 0 and 1."
+            )
+
+        feature_names = settings["features"]
+
+        if not isinstance(feature_names, list):
+            raise TypeError(
+                "Model feature names must be stored as a list."
+            )
+
+        # Confirm that settings match the fitted preprocessor
+        actual_features = (
+            pipeline.named_steps["preprocessor"]
+            .get_feature_names_out()
+            .tolist()
         )
 
-    return joblib.load(model_path)
+        if feature_names != actual_features:
+            raise ValueError(
+                "Stored feature names do not match the fitted pipeline."
+            )
+
+        logger.info(
+            "Fraud detection pipeline loaded and validated successfully."
+        )
+
+        return {
+            "pipeline": pipeline,
+            "threshold": threshold,
+            "feature_names": feature_names
+        }
+
+    except Exception:
+        logger.exception(
+            "Failed to load or validate model pipeline."
+        )
+        raise
 
 
 def predict_fraud(transactions, model_bundle):
     """
-    Validate new transactions, preprocess them, and predict fraud.
-
-    Returns:
-        DataFrame: Original transactions with fraud probabilities
-                   and classifications.
+    Generate fraud probabilities and classifications
+    for incoming transactions.
     """
 
-    required_cols = [
-        "step",
-        "type",
-        "amount",
-        "oldbalanceOrg",
-        "oldbalanceDest"
-    ]
+    try:
+        if not isinstance(model_bundle, dict):
+            raise TypeError(
+                "Model bundle must be a dictionary."
+            )
 
-    # Check required columns
-    missing_cols = [
-        col for col in required_cols
-        if col not in transactions.columns
-    ]
+        required_keys = [
+            "pipeline",
+            "threshold",
+            "feature_names"
+        ]
 
-    if missing_cols:
-        raise ValueError(
-            f"Missing required columns: {missing_cols}"
+        if not all(key in model_bundle for key in required_keys):
+            raise ValueError(
+                "Model bundle is incomplete."
+            )
+
+        data = validate_transactions(transactions)
+
+        pipeline = model_bundle["pipeline"]
+        threshold = float(model_bundle["threshold"])
+
+        if not hasattr(pipeline, "predict_proba"):
+            raise TypeError(
+                "Pipeline does not support probability prediction."
+            )
+
+        if not np.isfinite(threshold) or not 0 <= threshold <= 1:
+            raise ValueError(
+                "Invalid decision threshold."
+            )
+
+        probabilities = pipeline.predict_proba(data)[:, 1]
+
+        if not np.isfinite(probabilities).all():
+            raise ValueError(
+                "Model generated invalid prediction probabilities."
+            )
+
+        predictions = (
+            probabilities >= threshold
+        ).astype("uint8")
+
+        results = transactions.copy()
+
+        results["fraud_probability"] = probabilities
+        results["predicted_fraud"] = predictions
+
+        results["prediction"] = results["predicted_fraud"].map({
+            0: "Legitimate",
+            1: "Fraud"
+        })
+
+        logger.info(
+            "Prediction completed successfully for %s transactions.",
+            len(results)
         )
 
-    # Extract required columns
-    data = transactions[required_cols].copy()
+        return results
 
-    # Check missing values
-    if data.isnull().any().any():
-        raise ValueError("Input data contains missing values.")
-
-    # Retrieve saved model components
-    encoder = model_bundle["encoder"]
-    numeric_cols = model_bundle["numeric_cols"]
-    model = model_bundle["model"]
-    threshold = model_bundle["threshold"]
-
-    # Validate transaction types
-    known_types = encoder.categories_[0]
-
-    unknown_types = set(data["type"].unique()) - set(known_types)
-
-    if unknown_types:
-        raise ValueError(
-            f"Unsupported transaction types: {sorted(unknown_types)}"
+    except Exception:
+        logger.exception(
+            "Fraud prediction failed."
         )
-
-    # Convert numerical columns
-    for col in numeric_cols:
-        data[col] = pd.to_numeric(data[col], errors="raise")
-
-    # Check for infinite numerical values
-    if not np.isfinite(data[numeric_cols].to_numpy()).all():
-        raise ValueError(
-            "Input data contains infinite numerical values."
-        )
-
-    # Create one-hot encoded transaction type features
-    encoded_df = pd.get_dummies(
-        data["type"],
-        prefix="type",
-        dtype="uint8"
-    )
-
-    # Combine numerical and categorical features
-    X = pd.concat(
-        [data[numeric_cols], encoded_df],
-        axis=1
-    )
-
-    # Align features with the model's expected feature order
-    X = X.reindex(
-        columns=model_bundle["feature_names"],
-        fill_value=0
-    )
-
-    # Generate fraud probabilities
-    probabilities = model.predict_proba(X)[:, 1]
-
-    # Apply the saved decision threshold
-    predictions = (
-        probabilities >= threshold
-    ).astype(int)
-
-    # Prepare prediction results
-    results = transactions.copy()
-
-    results["fraud_probability"] = probabilities
-    results["predicted_fraud"] = predictions
-
-    results["prediction"] = results["predicted_fraud"].map({
-        0: "Likely Legitimate",
-        1: "Potential Fraud"
-    })
-
-    return results
+        raise
