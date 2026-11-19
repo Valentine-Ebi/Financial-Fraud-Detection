@@ -1,13 +1,19 @@
 # AI-Powered Financial Fraud Detection and Monitoring System
 ## 1. Project Overview
 
-Financial fraud is a significant challenge for financial institutions, particularly in digital payment systems where millions of transactions occur daily.
+Financial fraud is a significant challenge for financial institutions, particularly in digital payment systems where large volumes of transactions occur daily. Detecting potentially fraudulent transactions early is essential for reducing financial losses and protecting customers.
 
-This project develops a machine learning-based fraud detection system using the XGBoost classification algorithm to identify potentially fraudulent financial transactions.
+This project develops an **AI-powered financial fraud detection and monitoring system** using the XGBoost machine learning algorithm to identify potentially fraudulent financial transactions.
 
-The project focuses on handling highly imbalanced transaction data, applying chronological data splitting to prevent temporal data leakage, evaluating model performance, and integrating preprocessing and classification into a reusable Scikit-learn Pipeline.
+The system evaluates transaction characteristics, estimates the probability of fraud, and classifies transactions using a configurable decision threshold. Transactions identified as potentially fraudulent can be flagged for further investigation by fraud analysts or financial institutions.
 
-The final system supports both model training and prediction on new transaction records.
+The model is designed to support both batch transaction analysis and predictions on new transaction records through a reusable Scikit-learn Pipeline.
+
+The project addresses the challenges of highly imbalanced financial transaction data through class imbalance handling, chronological data splitting, feature engineering and appropriate model evaluation techniques.
+
+The final model achieved an Average Precision of **0.9668**, a ROC-AUC of **0.9995**, and an F1-score of **0.8835** on the chronological test dataset at a decision threshold of **0.99**.
+
+By providing probability-based fraud assessment and transaction classification, the system establishes a foundation for integrating automated fraud alerts and transaction intervention mechanisms into financial transaction processing environments.
 
 ## 2. Project Objectives
 
@@ -26,7 +32,7 @@ The objectives of this project are to:
 ## 3. Dataset Description
 
 The project uses a financial transaction dataset containing approximately 6.36 million transaction records.
-
+Dataset link: [PaySim Financial Dataset](https://www.kaggle.com/datasets/ealaxi/paysim1)
 **Dataset dimensions:** 6,362,620 rows × 11 columns.
 
 The original dataset contains the following columns:
@@ -66,16 +72,15 @@ This imbalance makes accuracy alone unsuitable as the primary evaluation metric.
 
 ## 4. Data Preparation and Feature Engineering
 
-The model uses six selected raw input columns:
+The model uses five selected raw input columns:
 
 - `step`
 - `type`
 - `amount`
 - `oldbalanceOrg`
 - `oldbalanceDest`
-- `isFraud`
 
-The customer identifier columns and post-transaction balance columns are excluded from the selected model inputs.
+The customer identifier columns, post-transaction balance columns, `isFlaggedFraud`, and the target variable `isFraud` are excluded from the model inputs.
 
 ### Feature Engineering
 
@@ -114,7 +119,9 @@ This approach ensures that future transactions are not used to train a model tha
 | Validation | 521–631 | 191,147 |
 | Testing | 632–743 | 89,466 |
 
-The training dataset is used to fit the model, the validation dataset supports early stopping, and the test dataset is reserved for final evaluation.
+The training dataset is used to fit the model, while the validation dataset supports early stopping and model selection. The chronological test dataset is used for final performance evaluation.
+
+**Test Evaluation Note:** The chronological test dataset was used for final performance evaluation. An earlier provisional evaluation was conducted at a different decision threshold; the final reported results use the threshold of **0.99**.
 
 ## 6. Model Development
 
@@ -126,16 +133,21 @@ The project uses XGBoost, a gradient-boosting algorithm known for its effectiven
 
 | Parameter | Value |
 |---|---:|
-| Objective | Binary Logistic |
+| Objective | binary:logistic |
 | Number of estimators | 500 |
 | Learning rate | 0.05 |
 | Maximum depth | 8 |
 | Minimum child weight | 5 |
 | Subsample | 0.8 |
-| Column sample by tree | 0.8 |
+| subsample ratio per tree (colsample_bytree) | 0.8 |
 | Evaluation metric | AUC-PR |
 | Early stopping rounds | 30 |
 | Random state | 42 |
+| Tree method	| hist |
+| Number of jobs |	-1 |
+| Scale positive weight | Calculated from training class distribution |
+
+The model uses early stopping based on chronological validation data. Although the configured maximum number of estimators is 500, training may stop earlier when validation performance no longer improves. The selected best iteration is recorded in the saved model settings.
 
 ### Handling Class Imbalance
 
@@ -201,9 +213,9 @@ Financial-Fraud-Detection/
 ├── Data/
 │   ├── Raw/
 │   │   └── Financial_Fraud_Detection.csv
-│   │
 │   └── Processed/
 │
+├── Docs/
 ├── Models/
 │   ├── xgboost_chronological_model.joblib
 │   ├── chronological_model_settings.joblib
@@ -213,6 +225,10 @@ Financial-Fraud-Detection/
 ├── Notebooks/
 │   └── Financial_Fraud_Detection.ipynb
 │
+├── Reports/
+├── logs/
+│   └── fraud_detection.log
+│
 ├── src/
 │   ├── __init__.py
 │   ├── config.py
@@ -221,9 +237,10 @@ Financial-Fraud-Detection/
 │   ├── predict.py
 │   └── utils.py
 │
-├── logs/
-│   └── fraud_detection.log
+├── tests/
+│   └── test_predict.py
 │
+├── requirements.txt
 ├── README.md
 └── .gitignore
 ```
@@ -233,7 +250,7 @@ Financial-Fraud-Detection/
 | Module | Responsibility |
 |---|---|
 | `config.py` | Centralized paths, features, model parameters, thresholds and evaluation settings |
-| `preprocessing.py` | Validates incoming transaction records |
+| `preprocessing.py` | Validates incoming transaction data before prediction |
 | `train.py` | Loads data, performs chronological splitting, trains and evaluates the model, and saves artifacts |
 | `predict.py` | Loads the saved Pipeline and generates fraud predictions |
 | `utils.py` | Configures application logging |
@@ -254,17 +271,26 @@ The fitted preprocessing transformer and classifier are assembled into the Pipel
 ### Requirements
 
 - Python 3.10 or later
-- Pandas
+
 - NumPy
+
+- Pandas
+
 - Scikit-learn
+
 - XGBoost
+
 - Joblib
 
-Install the dependencies:
+- Pytest (for automated testing)
 
-```bash
-pip install pandas numpy scikit-learn xgboost joblib
-```
+Install all dependencies from the project root directory:
+
+    pip install -r requirements.txt
+
+To run the automated tests:
+
+    python -m pytest tests/test_predict.py -v
 
 ### Dataset Setup
 
@@ -288,9 +314,9 @@ This executes the training workflow and saves the trained Pipeline and its setti
 
 ## 10. Making Predictions
 
-The trained model can be loaded independently of the training process.
+The trained model can be loaded independently of the training process using the saved model pipeline. The pipeline automatically applies the required preprocessing and generates predictions for new transactions.
 
-Example:
+**Example:**
 
 ```python
 import pandas as pd
@@ -327,60 +353,92 @@ The prediction function returns the original transaction records with three addi
 
 | Column | Description |
 |---|---|
-| `fraud_probability` | Estimated probability that a transaction is fraudulent |
-| `predicted_fraud` | Binary classification: 0 or 1 |
+| `fraud_probability` | Model-estimated probability that a transaction is fraudulent |
+| `predicted_fraud` | Binary classification: 0 (Legitimate) or 1 (Fraud) |
 | `prediction` | Human-readable classification: Legitimate or Fraud |
+
+**Decision Threshold:** The model uses a decision threshold of 0.99, retrieved from the saved model settings. Transactions with a predicted fraud probability greater than or equal to this threshold are classified as fraudulent.
 
 ## 11. Logging and Error Handling
 
-The refactored project includes logging and exception handling to improve maintainability and troubleshooting.
+The project implements logging and exception handling to improve maintainability, monitoring, and troubleshooting.
 
-Logging captures important events, including:
+### Logging
+
+Logging captures important application events, including:
 
 - Dataset loading.
-- Model training.
-- Pipeline loading.
+- Model training and evaluation.
+- Pipeline loading and validation.
 - Prediction completion.
-- Errors during training or inference.
+- Errors during data processing, training, or inference.
 
-Log messages are written to the project log file and displayed in the terminal.
+Log messages are written to the project log file and displayed in the terminal, making it easier to monitor execution and investigate errors.
 
-Input validation also checks for missing columns, missing values, unsupported transaction types, invalid numerical values, infinite values and negative numerical values.
+### Input Validation and Error Handling
+
+The project validates incoming transaction data before generating predictions. Validation checks include:
+
+- Missing required columns.
+- Missing values.
+- Unsupported transaction types.
+- Non-numeric or invalid numerical values.
+- Infinite numerical values.
+- Negative numerical values.
+
+Exceptions are raised when invalid inputs or operational errors are encountered, preventing the application from silently processing invalid data.
+
+### Automated Testing
+
+The project includes automated tests to verify important prediction and validation behaviours.
+
+Run the test suite from the project root directory using:
+
+```bash
+python -m pytest tests/test_predict.py -v
+```
+
+The test suite currently contains **20 tests**, all of which passed during the latest test run.
 
 ## 12. Technologies Used
 
 | Technology | Application |
 |---|---|
-| Python | Programming language |
-| Pandas | Data manipulation and analysis |
-| NumPy | Numerical computation |
-| Scikit-learn | Preprocessing, Pipeline and evaluation |
-| XGBoost | Fraud classification |
-| Joblib | Model serialization |
-| Jupyter Notebook | Exploratory analysis and model development |
+| Python | Core programming language |
+| Pandas | Data manipulation, cleaning and analysis |
+| NumPy | Numerical computation and array operations |
+| Scikit-learn | Data preprocessing, pipeline construction and model evaluation |
+| XGBoost | Gradient boosting-based fraud classification |
+| Joblib | Model and configuration serialization |
+| Pytest | Automated testing and validation |
+| Jupyter Notebook | Exploratory data analysis and model experimentation |
 | VS Code | Python development environment |
 | Git and GitHub | Version control and project documentation |
 
 ## 13. Limitations and Future Improvements
 
-Potential areas for further development include:
+Although the current model demonstrates strong fraud detection performance, several areas could be improved in future development:
 
-- Threshold optimization based on operational fraud investigation costs.
-- Model explainability using SHAP.
-- Real-time transaction scoring.
-- Fraud detection monitoring and model drift analysis.
-- Automated retraining and model versioning.
-- Integration with a database or financial transaction API.
-- Deployment through a REST API or interactive dashboard.
+- **Threshold Optimization:** Further optimize the decision threshold based on operational costs, including false positives, missed fraud cases and fraud investigation resources.
+- **Model Explainability:** Integrate SHAP (SHapley Additive exPlanations) to improve model interpretability and explain individual fraud predictions.
+- **Real-Time Transaction Scoring:** Extend the system to support real-time fraud risk assessment as transactions occur.
+- **Model Monitoring and Drift Detection:** Implement continuous performance monitoring to identify changes in transaction patterns and model performance over time.
+- **Automated Retraining and Model Versioning:** Establish workflows for periodic model retraining, performance comparison and model version management.
+- **Database and API Integration:** Integrate the model with a database or financial transaction API to support automated data retrieval and prediction.
+- **Deployment:** Develop a REST API or interactive dashboard to make the fraud detection system accessible to users.
 
-The current model is a research and development implementation and should undergo additional validation, monitoring and operational testing before deployment in a live financial environment.
+**Deployment Consideration**
+
+The current model is a research and development implementation. Despite its strong evaluation results, it requires further validation, monitoring, security assessment and operational testing before deployment in a live financial environment.
 
 ## 14. Conclusion
 
-This project demonstrates the application of machine learning to financial fraud detection using a highly imbalanced transaction dataset.
+This project demonstrates the application of machine learning to financial fraud detection using a highly imbalanced financial transaction dataset.
 
 By combining chronological data splitting, XGBoost classification, class imbalance handling, appropriate evaluation metrics and a reusable Scikit-learn Pipeline, the project establishes a structured approach to identifying potentially fraudulent financial transactions.
 
-The refactoring also improves the project's software architecture by separating training and inference, centralizing configuration, implementing input validation, and introducing logging and exception handling.
+The final model achieved an Average Precision (AP) of **0.9668**, a ROC-AUC of **0.9995**, and an F1-score of **0.8835** on the chronological test dataset, using a decision threshold of **0.99**.
 
-The project demonstrates practical skills in data analysis, feature engineering, machine learning, model evaluation and Python software development.
+The project also demonstrates sound software engineering practices through the separation of training and inference, centralized configuration, input validation, logging, exception handling and automated testing.
+
+Overall, the project demonstrates practical skills in data analysis, feature engineering, machine learning, model evaluation and Python software development, while providing a foundation for further development into a deployable fraud detection system.
