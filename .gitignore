@@ -1,15 +1,13 @@
 
-# Python cache files
+# Python cache and compiled files
 __pycache__/
-*.py[cod]
+*.pyc
+.pytest_cache/
 
-# Virtual environments
-venv/
+# Python virtual environments
 .venv/
+venv/
 env/
-
-# Jupyter Notebook checkpoints
-.ipynb_checkpoints/
 
 # Logs
 logs/
@@ -19,10 +17,35 @@ logs/
 Data/Raw/
 Data/Processed/
 
+# Generated fraud detection reports
+Reports/*.csv
+
+# Application development backups
+app_before_*.py
+app_backup.py
+src/*_before_*.py
+Backups/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local Streamlit configuration
+.streamlit/config.toml
+
 # OS and editor files
 .DS_Store
 Thumbs.db
 .vscode/
 
-# Environment variables and secrets
-.env
+# Temporary files
+*.tmp
+*.temp
+
+# Historical model artifacts not required by Streamlit
+Models/chronological_model_settings.joblib
+Models/pre_transaction_xgboost_model.joblib
+Models/xgboost_chronological_model.joblib
+Models/xgboost_fraud_model_v2.joblib

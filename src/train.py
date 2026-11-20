@@ -502,7 +502,7 @@ def main():
             y_validation
         )
 
-        # Evaluate using untouched test data
+        # Evaluate using chronological test data
         metrics = evaluate_model(
             pipeline,
             X_test,
