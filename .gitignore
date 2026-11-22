@@ -49,3 +49,22 @@ Models/chronological_model_settings.joblib
 Models/pre_transaction_xgboost_model.joblib
 Models/xgboost_chronological_model.joblib
 Models/xgboost_fraud_model_v2.joblib
+
+# FRAUD_INTELLIGENCE_DEPLOYMENT_EXCLUSIONS
+/Reports/
+/.streamlit/secrets.toml
+/auth_test.py
+/app_before_*.py
+/app_header_only_backup.py
+/app_ui_baseline.py
+/app_unsatisfactory_navigation.py
+/add_mobile_bottom_nav.py
+/requirements_before_deployment_*.txt
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+# END FRAUD_INTELLIGENCE_DEPLOYMENT_EXCLUSIONS
+
+/gitignore_before_deployment_*.txt
