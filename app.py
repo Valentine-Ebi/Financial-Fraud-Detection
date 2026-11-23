@@ -4026,6 +4026,176 @@ elif page == "Report Management":
 
     # END SUPABASE_REPORT_DOWNLOAD_UI_V1
 
+    # SUPABASE_REPORT_DELETE_UI_V1
+    st.divider()
+    st.subheader("Delete Cloud Report")
+
+    st.warning(
+        "Deleting a cloud report permanently removes it from "
+        "Supabase. Reports currently active in this session "
+        "cannot be deleted."
+    )
+
+    try:
+        from src.cloud_report_manager import list_cloud_reports
+        from src.cloud_report_delete import delete_cloud_report
+
+        deletion_inventory = list_cloud_reports()
+
+        if deletion_inventory.empty:
+            st.info("No cloud reports are available for deletion.")
+
+        else:
+            selected_cloud_delete = st.selectbox(
+                "Select Cloud Report to Delete",
+                options=deletion_inventory["Filename"].tolist(),
+                key="selected_cloud_report_delete_v1",
+            )
+
+            selected_details = deletion_inventory.loc[
+                deletion_inventory["Filename"]
+                == selected_cloud_delete
+            ].iloc[0]
+
+            st.write(
+                "Selected report:",
+                selected_details["Filename"],
+            )
+            st.write(
+                "Report type:",
+                selected_details["Report Type"],
+            )
+            st.write(
+                "File size:",
+                f"{selected_details['Size (MB)']:.2f} MB",
+            )
+
+            active_cloud_paths = set()
+
+            for session_key in (
+                "batch_results",
+                "investigation_results",
+            ):
+                session_result = st.session_state.get(
+                    session_key
+                )
+
+                if isinstance(session_result, dict):
+                    for field in (
+                        "output_path",
+                        "source_report",
+                    ):
+                        active_value = session_result.get(field)
+
+                        if active_value:
+                            active_cloud_paths.add(
+                                str(Path(active_value).resolve())
+                            )
+
+            selected_local_path = (
+                REPORT_DIR / selected_cloud_delete
+            ).resolve()
+
+            report_is_active = (
+                str(selected_local_path) in active_cloud_paths
+            )
+
+            if report_is_active:
+                st.info(
+                    "This report is currently active in your "
+                    "session and cannot be deleted."
+                )
+
+            with st.form("cloud_report_delete_form_v1"):
+
+                cloud_delete_confirmed = st.checkbox(
+                    "I understand that deleting this cloud "
+                    "report is permanent.",
+                    value=False,
+                )
+
+                cloud_delete_clicked = st.form_submit_button(
+                    "Delete Selected Cloud Report",
+                )
+
+            if cloud_delete_clicked:
+
+                if not cloud_delete_confirmed:
+                    st.error(
+                        "You must confirm cloud deletion."
+                    )
+
+                elif report_is_active:
+                    st.error(
+                        "An active report cannot be deleted."
+                    )
+
+                else:
+                    try:
+                        deletion_result = delete_cloud_report(
+                            filename=selected_cloud_delete,
+                            active_reports=list(
+                                active_cloud_paths
+                            ),
+                            confirmed=True,
+                        )
+
+                        # Verify that Supabase no longer lists it.
+                        remaining_reports = list_cloud_reports()
+
+                        if (
+                            selected_cloud_delete
+                            in remaining_reports["Filename"].values
+                        ):
+                            st.error(
+                                "Deletion could not be verified "
+                                "in Supabase."
+                            )
+                        else:
+                            # Remove a prepared browser download
+                            # for the deleted report.
+                            prepared_download = (
+                                st.session_state.get(
+                                    "_cloud_download_v1"
+                                )
+                            )
+
+                            if (
+                                isinstance(prepared_download, dict)
+                                and prepared_download.get("filename")
+                                == selected_cloud_delete
+                            ):
+                                st.session_state.pop(
+                                    "_cloud_download_v1",
+                                    None,
+                                )
+
+                            st.success(
+                                "Cloud report deleted successfully: "
+                                + deletion_result["filename"]
+                            )
+
+                            st.session_state[
+                                "_cloud_deleted_notice_v1"
+                            ] = deletion_result["filename"]
+
+                            st.rerun()
+
+                    except Exception:
+                        st.error(
+                            "Unable to delete the selected "
+                            "cloud report."
+                        )
+
+    except Exception:
+        st.error(
+            "Unable to retrieve cloud reports for deletion."
+        )
+
+    # END SUPABASE_REPORT_DELETE_UI_V1
+
+
+
 
     st.subheader("Delete Saved Report")
 
