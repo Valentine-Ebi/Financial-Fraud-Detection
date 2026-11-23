@@ -1759,6 +1759,73 @@ st.html("""
 
 # END FRAUD_STREAMLIT_166_UI_FIX_V1
 
+
+# SUPABASE_CONNECTION_TEST_V1
+# Temporary read-only diagnostic for the authenticated backend.
+
+if st.sidebar.button(
+    "Test Supabase Storage",
+    key="test_supabase_storage_v1",
+):
+    import re
+    import urllib.request
+    import urllib.error
+
+    try:
+        settings = st.secrets["supabase"]
+
+        url = str(settings["url"]).strip().rstrip("/")
+        key = str(settings["secret_key"]).strip()
+        bucket = str(settings["bucket"]).strip()
+
+        if not re.fullmatch(
+            r"https://[a-z0-9-]+[.]supabase[.]co",
+            url,
+        ):
+            raise ValueError("Invalid Supabase project URL.")
+
+        if not key.startswith("sb_secret_"):
+            raise ValueError("Expected a Supabase Secret API key.")
+
+        if bucket != "fraud-reports":
+            raise ValueError("Unexpected storage bucket.")
+
+        request = urllib.request.Request(
+            url + "/storage/v1/bucket/fraud-reports",
+            headers={"apikey": key},
+            method="GET",
+        )
+
+        with urllib.request.urlopen(
+            request,
+            timeout=15,
+        ) as response:
+            import json
+            details = json.load(response)
+
+        if (
+            details.get("id") == bucket
+            and details.get("public") is False
+        ):
+            st.sidebar.success(
+                "Supabase connected. Private bucket verified."
+            )
+        else:
+            st.sidebar.error(
+                "Bucket configuration requires review."
+            )
+
+    except urllib.error.HTTPError as error:
+        st.sidebar.error(
+            f"Supabase connection failed (HTTP {error.code})."
+        )
+    except Exception:
+        st.sidebar.error(
+            "Storage connection test failed. Review configuration."
+        )
+
+# END SUPABASE_CONNECTION_TEST_V1
+
 page = st.session_state["dashboard_navigation"]
 
 # ==================================================
