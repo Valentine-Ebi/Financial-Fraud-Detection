@@ -2121,6 +2121,55 @@ if delete_test_clicked:
 
 # END SUPABASE_DELETE_TEST_V1
 
+# SUPABASE_CROSS_ACCOUNT_TEST_V1
+if st.sidebar.button(
+    "Test Cross-Account Protection",
+    key="test_cross_account_protection_v1",
+):
+    from src.cloud_report_manager import list_cloud_reports
+    from src.cloud_report_download import download_cloud_report
+
+    target_filename = "investigation_371da72c1718.csv"
+
+    try:
+        own_reports = list_cloud_reports()
+
+        if target_filename in own_reports["Filename"].values:
+            st.sidebar.warning(
+                "This report belongs to the current account. "
+                "Sign in with the other approved Google account."
+            )
+        else:
+            try:
+                download_cloud_report(target_filename)
+
+            except PermissionError:
+                st.sidebar.success(
+                    "Cross-account protection passed. "
+                    "Unauthorized report download blocked."
+                )
+
+            except Exception as error:
+                st.sidebar.error(
+                    "Cross-account test returned an unexpected error."
+                )
+                st.sidebar.caption(type(error).__name__)
+
+            else:
+                st.sidebar.error(
+                    "SECURITY FAILURE: Unauthorized download succeeded."
+                )
+
+    except Exception as error:
+        st.sidebar.error(
+            "Unable to complete cross-account security test."
+        )
+        st.sidebar.caption(type(error).__name__)
+
+# END SUPABASE_CROSS_ACCOUNT_TEST_V1
+
+
+
 
 
 

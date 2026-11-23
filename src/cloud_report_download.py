@@ -1,4 +1,5 @@
-﻿"""Download private Supabase reports into an authenticated user's cache."""
+# CLOUD_DOWNLOAD_OWNERSHIP_CHECK_V1
+"""Download private Supabase reports into an authenticated user's cache."""
 
 import re
 import urllib.error
@@ -10,6 +11,7 @@ import streamlit as st
 from src.cloud_report_manager import (
     FILENAME_PATTERN,
     _authenticated_account_id,
+    list_cloud_reports,
 )
 
 MAX_REPORT_BYTES = 20 * 1024 * 1024
@@ -25,6 +27,14 @@ def download_cloud_report(filename, destination_dir=None):
 
     if FILENAME_PATTERN.fullmatch(filename) is None:
         raise ValueError("Invalid generated report filename.")
+
+    # Verify ownership using the authenticated user's cloud inventory.
+    inventory = list_cloud_reports()
+
+    if filename not in inventory["Filename"].values:
+        raise PermissionError(
+            "Report is not available in your cloud account."
+        )
 
     project_dir = Path(__file__).resolve().parent.parent
     allowed_dir = (
