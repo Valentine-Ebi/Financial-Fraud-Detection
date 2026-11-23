@@ -2618,9 +2618,50 @@ elif page == "Fraud Detection":
 
                             st.session_state["batch_results"] = results
 
+                            # AUTOMATIC_PREDICTION_CLOUD_UPLOAD_V1
+                            # Prediction results remain available if
+                            # cloud storage is temporarily unavailable.
+                            from src.cloud_report_upload import upload_cloud_report
+
+                            try:
+                                upload_result = upload_cloud_report(
+                                    report_path
+                                )
+
+                                results["cloud_saved"] = True
+                                results["cloud_object_path"] = (
+                                    upload_result["object_path"]
+                                )
+                                results["cloud_storage_error"] = None
+
+                            except Exception as cloud_error:
+                                results["cloud_saved"] = False
+                                results["cloud_object_path"] = None
+                                results["cloud_storage_error"] = str(
+                                    cloud_error
+                                )
+
+
                         st.success(
                             "Batch fraud detection completed successfully."
                         )
+
+                        if results.get("cloud_saved"):
+                            st.success(
+                                "Prediction report saved successfully "
+                                "to your private Supabase cloud folder."
+                            )
+                        else:
+                            st.warning(
+                                "Prediction completed, but the report "
+                                "was NOT saved to cloud storage. "
+                                "It is available only in the current "
+                                "application filesystem."
+                            )
+                            st.caption(
+                                results.get("cloud_storage_error")
+                                or "Cloud storage unavailable."
+                            )
                         st.info(
                             "View results in Overview (Home), "
                             "Fraud Analytics (Charts), or "
