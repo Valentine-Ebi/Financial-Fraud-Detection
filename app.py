@@ -31,24 +31,232 @@ st.set_page_config(
 # GOOGLE AUTHENTICATION AND ACCESS CONTROL
 # ==================================================
 
-if not st.user.is_logged_in:
-    st.title("Fraud Intelligence")
-    st.subheader("Secure Google Sign-In")
 
-    st.info(
-        "Sign in with an approved Google account "
-        "to access the fraud detection system."
+# FRAUD_LOGIN_REDESIGN_V1
+if not st.user.is_logged_in:
+
+    st.markdown(
+        """
+        <style>
+        .stApp {
+            background:
+                radial-gradient(
+                    ellipse at 15% 15%,
+                    rgba(36, 91, 154, 0.28),
+                    transparent 45%
+                ),
+                linear-gradient(
+                    135deg,
+                    #071327 0%,
+                    #10294b 55%,
+                    #08162c 100%
+                );
+        }
+
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarCollapsedControl"] {
+            display: none !important;
+        }
+
+        [data-testid="stHeader"] {
+            background: transparent;
+        }
+
+        .block-container {
+            max-width: 1100px;
+            padding-top: 5vh;
+            padding-bottom: 3rem;
+        }
+
+        .fraud-login-brand {
+            text-align: center;
+            padding: 12px 0 30px;
+        }
+
+        .fraud-login-emblem {
+            width: 72px;
+            height: 72px;
+            border-radius: 20px;
+            background: linear-gradient(
+                135deg, #1f73bb, #153c76
+            );
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 20px;
+            font-size: 36px;
+            border: 1px solid rgba(255,255,255,.15);
+            box-shadow: 0 12px 35px rgba(0,0,0,.2);
+        }
+
+        .fraud-login-brand h1 {
+            font-size: clamp(27px, 4vw, 42px);
+            font-weight: 800;
+            letter-spacing: .4px;
+            color: #ffffff !important;
+            margin: 0;
+        }
+
+        .fraud-login-brand p {
+            color: #bdcde1;
+            font-size: 15px;
+            margin-top: 10px;
+        }
+
+        .st-key-fraud_login_panel {
+            background: #ffffff;
+            border: 1px solid #dce6f1;
+            border-radius: 20px;
+            padding: 32px 34px 26px;
+            box-shadow: 0 24px 70px rgba(0,0,0,.28);
+        }
+
+        .fraud-login-heading {
+            color: #102b50;
+            font-size: 25px;
+            font-weight: 750;
+            text-align: center;
+            margin: 0 0 8px;
+        }
+
+        .fraud-login-description {
+            color: #596b81;
+            text-align: center;
+            font-size: 14px;
+            line-height: 1.7;
+            margin-bottom: 24px;
+        }
+
+        .st-key-fraud_login_panel
+        [data-testid="stButton"] button {
+            width: 100%;
+            min-height: 50px;
+            border-radius: 10px;
+            background: #174d89;
+            border: 1px solid #174d89;
+            color: #ffffff;
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        .st-key-fraud_login_panel
+        [data-testid="stButton"] button:hover {
+            background: #103866;
+            border-color: #103866;
+            color: #ffffff;
+        }
+
+        .fraud-login-note {
+            text-align: center;
+            font-size: 12px;
+            color: #69798c;
+            margin-top: 20px;
+            line-height: 1.6;
+        }
+
+        .fraud-login-footer {
+            text-align: center;
+            color: #a9bed5;
+            margin-top: 25px;
+            font-size: 12px;
+        }
+
+        @media (max-width: 640px) {
+            .block-container {
+                padding-top: 2rem;
+                padding-left: 1rem;
+                padding-right: 1rem;
+            }
+
+            .st-key-fraud_login_panel {
+                padding: 25px 18px;
+            }
+
+            .fraud-login-brand {
+                padding-bottom: 18px;
+            }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
 
-    if st.button(
-        "Sign in with Google",
-        type="primary",
-        key="fraud_google_login",
-    ):
-        st.login()
+    st.markdown(
+        """
+        <div class="fraud-login-brand">
+            <div class="fraud-login-emblem">
+                <svg width="42" height="42"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="#ffffff"
+                     stroke-width="1.8"
+                     stroke-linecap="round"
+                     stroke-linejoin="round"
+                     aria-label="Security shield">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    <path d="m9 12 2 2 4-4"/>
+                </svg>
+            </div>
+            <h1>FRAUD INTELLIGENCE</h1>
+            <p>
+                AI-Powered Financial Fraud Detection
+                &amp; Monitoring System
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    left, center, right = st.columns(
+        [1, 1.4, 1],
+        vertical_alignment="top",
+    )
+
+    with center:
+        with st.container(key="fraud_login_panel"):
+
+            st.markdown(
+                """
+                <div class="fraud-login-heading">
+                    Welcome Back
+                </div>
+                <div class="fraud-login-description">
+                    Sign in securely to analyze transactions,
+                    investigate suspicious activity, and
+                    access your saved reports.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            if st.button(
+                "Continue with Google",
+                type="primary",
+                key="fraud_google_login",
+                use_container_width=True,
+            ):
+                st.login()
+
+            st.markdown(
+                """
+                <div class="fraud-login-note">
+                    Secure Google authentication<br>
+                    Access is restricted to authorized accounts.
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    st.markdown(
+        """
+        <div class="fraud-login-footer">
+            Fraud Intelligence - Secure Financial Analytics
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     st.stop()
-
 
 # Check the approved-user allowlist.
 try:
