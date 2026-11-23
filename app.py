@@ -1826,6 +1826,42 @@ if st.sidebar.button(
 
 # END SUPABASE_CONNECTION_TEST_V1
 
+# SUPABASE_REPORT_LIST_TEST_V1
+if st.sidebar.button(
+    "Test Cloud Report Listing",
+    key="test_cloud_report_listing_v1",
+):
+    try:
+        from src.cloud_report_manager import list_cloud_reports
+
+        with st.sidebar.status("Checking cloud reports..."):
+            cloud_reports = list_cloud_reports()
+
+        st.sidebar.success(
+            "Supabase report listing successful."
+        )
+
+        st.sidebar.info(
+            f"Reports in your cloud account: {len(cloud_reports)}"
+        )
+
+        if not cloud_reports.empty:
+            st.sidebar.dataframe(
+                cloud_reports[
+                    ["Filename", "Report Type", "Size (MB)"]
+                ],
+                hide_index=True,
+            )
+
+    except Exception:
+        st.sidebar.error(
+            "Cloud report listing failed. "
+            "Review the server logs for the cause."
+        )
+# END SUPABASE_REPORT_LIST_TEST_V1
+
+
+
 page = st.session_state["dashboard_navigation"]
 
 # ==================================================
