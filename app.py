@@ -1860,6 +1860,65 @@ if st.sidebar.button(
         )
 # END SUPABASE_REPORT_LIST_TEST_V1
 
+# SUPABASE_UPLOAD_TEST_V1
+if st.sidebar.button(
+    "Test Synthetic Cloud Upload",
+    key="test_synthetic_cloud_upload_v1",
+):
+    import csv
+    from uuid import uuid4
+    from src.cloud_report_upload import upload_cloud_report
+    from src.cloud_report_manager import list_cloud_reports
+
+    test_filename = f"investigation_{uuid4().hex[:12]}.csv"
+    test_path = REPORT_DIR / test_filename
+
+    try:
+        with test_path.open(
+            "w", newline="", encoding="utf-8"
+        ) as file:
+            writer = csv.writer(file)
+            writer.writerow(
+                ["Transaction ID", "Amount", "Classification"]
+            )
+            for number in range(1, 6):
+                writer.writerow(
+                    [f"TEST-{number:03d}", number * 100, "Test"]
+                )
+
+        result = upload_cloud_report(test_path)
+
+        if not result.get("uploaded"):
+            raise RuntimeError("Upload not confirmed.")
+
+        cloud_reports = list_cloud_reports()
+
+        if test_filename not in cloud_reports["Filename"].values:
+            st.sidebar.warning(
+                "Upload was acknowledged, but the report "
+                "was not found in the subsequent cloud listing."
+            )
+        else:
+            st.sidebar.success(
+                "Synthetic CSV uploaded and verified in Supabase."
+            )
+            st.sidebar.info(
+                f"Cloud reports in this account: {len(cloud_reports)}"
+            )
+
+    except Exception:
+        st.sidebar.error(
+            "Synthetic upload test failed. "
+            "Check the Streamlit server logs."
+        )
+    finally:
+        if test_path.is_file() and not test_path.is_symlink():
+            test_path.unlink()
+
+# END SUPABASE_UPLOAD_TEST_V1
+
+
+
 
 
 page = st.session_state["dashboard_navigation"]
