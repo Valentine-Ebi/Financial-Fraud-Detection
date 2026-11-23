@@ -3954,6 +3954,79 @@ elif page == "Report Management":
 
     # END SUPABASE_REPORT_MANAGEMENT_INVENTORY_V1
 
+    # SUPABASE_REPORT_DOWNLOAD_UI_V1
+    st.subheader("Download Cloud Report")
+    st.caption(
+        "Download a saved prediction or investigation CSV "
+        "from your private Supabase storage."
+    )
+
+    try:
+        from src.cloud_report_manager import list_cloud_reports
+        from src.cloud_report_download import (
+            download_cloud_report_bytes,
+        )
+
+        downloadable_reports = list_cloud_reports()
+
+        if downloadable_reports.empty:
+            st.info("No cloud reports are available for download.")
+        else:
+            selected_cloud_download = st.selectbox(
+                "Select Cloud Report to Download",
+                options=downloadable_reports["Filename"].tolist(),
+                key="selected_cloud_report_download_v1",
+            )
+
+            if st.button(
+                "Prepare Cloud Download",
+                key="prepare_cloud_download_v1",
+            ):
+                try:
+                    with st.spinner("Retrieving report from Supabase..."):
+                        report_bytes = download_cloud_report_bytes(
+                            selected_cloud_download
+                        )
+
+                    st.session_state["_cloud_download_v1"] = {
+                        "account_id": account_id,
+                        "filename": selected_cloud_download,
+                        "content": report_bytes,
+                    }
+
+                    st.success("Cloud report ready for download.")
+
+                except Exception:
+                    st.session_state.pop(
+                        "_cloud_download_v1", None
+                    )
+                    st.error(
+                        "Unable to retrieve the selected cloud report."
+                    )
+
+            prepared = st.session_state.get("_cloud_download_v1")
+
+            if (
+                isinstance(prepared, dict)
+                and prepared.get("account_id") == account_id
+                and prepared.get("filename") == selected_cloud_download
+            ):
+                st.download_button(
+                    "Download Selected CSV",
+                    data=prepared["content"],
+                    file_name=selected_cloud_download,
+                    mime="text/csv",
+                    key="download_prepared_cloud_csv_v1",
+                )
+            elif isinstance(prepared, dict):
+                st.session_state.pop("_cloud_download_v1", None)
+
+    except Exception:
+        st.error("Unable to display cloud report downloads.")
+
+    # END SUPABASE_REPORT_DOWNLOAD_UI_V1
+
+
     st.subheader("Delete Saved Report")
 
     st.warning(
