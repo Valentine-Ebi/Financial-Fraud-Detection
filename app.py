@@ -2012,7 +2012,6 @@ with st.sidebar.form("synthetic_cloud_delete_form_v1"):
 
     delete_test_clicked = st.form_submit_button(
         "Delete Synthetic Cloud Test Report",
-        disabled=not delete_test_confirmed,
     )
 
 if delete_test_clicked:
