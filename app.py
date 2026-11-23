@@ -1917,6 +1917,92 @@ if st.sidebar.button(
 
 # END SUPABASE_UPLOAD_TEST_V1
 
+# SUPABASE_DOWNLOAD_TEST_V1
+if st.sidebar.button(
+    "Test Synthetic Cloud Download",
+    key="test_synthetic_cloud_download_v1",
+):
+    import csv
+    from src.cloud_report_manager import list_cloud_reports
+    from src.cloud_report_download import download_cloud_report
+
+    downloaded_path = None
+
+    try:
+        cloud_reports = list_cloud_reports()
+
+        candidates = cloud_reports.loc[
+            cloud_reports["Report Type"] == "Investigation",
+            "Filename",
+        ].tolist()
+
+        if not candidates:
+            st.sidebar.warning(
+                "No investigation report is available for testing."
+            )
+        else:
+            # Test the existing synthetic investigation report.
+            # Never overwrite an existing local report.
+            verified = False
+
+            for filename in candidates:
+                if (REPORT_DIR / filename).exists():
+                    continue
+
+                result = download_cloud_report(filename)
+                downloaded_path = Path(result["local_path"])
+
+                with downloaded_path.open(
+                    "r", newline="", encoding="utf-8"
+                ) as file:
+                    rows = list(csv.reader(file))
+
+                expected = [
+                    ["Transaction ID", "Amount", "Classification"],
+                    ["TEST-001", "100", "Test"],
+                    ["TEST-002", "200", "Test"],
+                    ["TEST-003", "300", "Test"],
+                    ["TEST-004", "400", "Test"],
+                    ["TEST-005", "500", "Test"],
+                ]
+
+                if rows == expected:
+                    verified = True
+                    st.sidebar.success(
+                        "Cloud download successful. "
+                        "All 5 synthetic transactions verified."
+                    )
+                    st.sidebar.info(
+                        f"Downloaded size: {result['size_bytes']} bytes"
+                    )
+                    break
+
+                downloaded_path.unlink()
+                downloaded_path = None
+
+            if not verified:
+                st.sidebar.warning(
+                    "The expected synthetic report was not found."
+                )
+
+    except Exception:
+        st.sidebar.error(
+            "Cloud download test failed. "
+            "Review the Streamlit server logs."
+        )
+
+    finally:
+        if (
+            downloaded_path is not None
+            and downloaded_path.is_file()
+            and not downloaded_path.is_symlink()
+        ):
+            downloaded_path.unlink()
+
+# END SUPABASE_DOWNLOAD_TEST_V1
+
+
+
 
 
 
