@@ -3193,8 +3193,11 @@ elif page == "Transaction Investigation":
         output_path = Path(results["output_path"])
 
         if output_path.is_file():
+            # USER_FRIENDLY_PREDICTION_REPORT_MESSAGE_V1
             st.info(
-                f"Complete prediction results saved to: {output_path}"
+                "Prediction results are available. "
+                "Download your report below or access saved reports "
+                "through Report Management."
             )
 
             if output_path.stat().st_size <= 20 * 1024 * 1024:
