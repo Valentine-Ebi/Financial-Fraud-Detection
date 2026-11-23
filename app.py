@@ -3720,6 +3720,128 @@ elif page == "Report Management":
                 st.error(str(error))
 
 
+
+    # SUPABASE_SAVED_PREDICTION_LOADING_V1
+    st.subheader("Load Cloud Prediction Report")
+
+    st.caption(
+        "Reopen a prediction report saved in Supabase "
+        "without rerunning the XGBoost model."
+    )
+
+    try:
+        from src.cloud_report_manager import list_cloud_reports
+
+        cloud_prediction_inventory = list_cloud_reports()
+
+        cloud_prediction_inventory = (
+            cloud_prediction_inventory.loc[
+                cloud_prediction_inventory["Report Type"]
+                == "Prediction"
+            ]
+        )
+
+        cloud_prediction_names = (
+            cloud_prediction_inventory["Filename"].tolist()
+        )
+
+        if not cloud_prediction_names:
+            st.info(
+                "No cloud prediction reports are available "
+                "for this Google account."
+            )
+
+        else:
+            chosen_cloud_report = st.selectbox(
+                "Select Cloud Prediction Report",
+                options=cloud_prediction_names,
+                key="selected_cloud_prediction_report",
+            )
+
+            if st.session_state.pop(
+                "_cloud_prediction_loaded_notice",
+                False,
+            ):
+                st.success(
+                    "Cloud prediction report loaded successfully. "
+                    "Open Overview, Fraud Analytics, or "
+                    "Transaction Investigation to examine it."
+                )
+
+            if st.button(
+                "Load Cloud Report",
+                key="load_cloud_prediction_report_v1",
+                type="primary",
+            ):
+                from src.cloud_report_download import (
+                    download_cloud_report,
+                )
+                from src.saved_report_loader import (
+                    load_saved_prediction_report,
+                )
+
+                try:
+                    cloud_local_path = (
+                        REPORT_DIR / chosen_cloud_report
+                    )
+
+                    with st.spinner(
+                        "Retrieving and loading cloud predictions..."
+                    ):
+                        if not cloud_local_path.exists():
+                            download_result = (
+                                download_cloud_report(
+                                    chosen_cloud_report
+                                )
+                            )
+                            cloud_local_path = Path(
+                                download_result["local_path"]
+                            )
+
+                        elif (
+                            cloud_local_path.is_symlink()
+                            or not cloud_local_path.is_file()
+                        ):
+                            raise ValueError(
+                                "Invalid existing local report."
+                            )
+
+                        loaded_cloud_results = (
+                            load_saved_prediction_report(
+                                report_path=cloud_local_path,
+                                reports_dir=REPORT_DIR,
+                                chunk_size=50000,
+                            )
+                        )
+
+                    st.session_state[
+                        "batch_results"
+                    ] = loaded_cloud_results
+
+                    st.session_state.pop(
+                        "investigation_results",
+                        None,
+                    )
+
+                    st.session_state[
+                        "_cloud_prediction_loaded_notice"
+                    ] = True
+
+                    st.rerun()
+
+                except Exception as error:
+                    st.error(
+                        "Unable to load the selected cloud report."
+                    )
+                    st.error(str(error))
+
+    except Exception:
+        st.error(
+            "Unable to retrieve the cloud prediction list."
+        )
+
+    # END SUPABASE_SAVED_PREDICTION_LOADING_V1
+
     if st.button("Refresh Report List"):
         st.rerun()
 
