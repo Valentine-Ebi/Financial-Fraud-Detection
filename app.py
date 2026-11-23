@@ -1268,6 +1268,68 @@ section[data-testid="stSidebar"] hr {
         mask-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJibGFjayIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0zIDdoN2wyIDJoOXYxMUgzeiIvPjxwYXRoIGQ9Ik0zIDdWNWg3Ii8+PC9zdmc+") !important;
     }
 
+
+    /* MOBILE_ANDROID_RADIO_ALIGNMENT_FIX_V1 */
+
+    /* Hide the native radio indicator on Android Chrome. */
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label > div:first-child:has(input[type="radio"]),
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label > div:first-child:has([role="radio"]) {
+        display: none !important;
+    }
+
+    /* Keep navigation text centered beneath each SVG icon. */
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label {
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 3px !important;
+        min-height: 44px !important;
+        padding: 2px 1px !important;
+        position: relative !important;
+    }
+
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label > div:not(:first-child) {
+        width: 100% !important;
+        min-width: 0 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label p {
+        text-align: center !important;
+        width: 100% !important;
+        font-size: 10px !important;
+        line-height: 1.1 !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
+    }
+
+    /* Preserve the working 18px navigation icons. */
+    .st-key-mobile_bottom_navigation
+    [role="radiogroup"] label::before {
+        width: 18px !important;
+        height: 18px !important;
+        min-width: 18px !important;
+        margin: 0 auto 2px !important;
+    }
+
+    /* Hide the native sidebar radio indicators too. */
+    section[data-testid="stSidebar"]
+    [role="radiogroup"] label > div:first-child:has(input[type="radio"]),
+    section[data-testid="stSidebar"]
+    [role="radiogroup"] label > div:first-child:has([role="radio"]) {
+        display: none !important;
+    }
+
 }
 
 /* MOBILE_HEADER_CLEANUP_V9 */
