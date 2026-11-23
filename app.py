@@ -3330,7 +3330,46 @@ elif page == "Transaction Investigation":
                     investigation["source_report"] = str(source_report)
                     st.session_state["investigation_results"] = investigation
 
+                    # AUTOMATIC_INVESTIGATION_CLOUD_UPLOAD_V1
+                    # Cloud errors must not invalidate investigation results.
+                    from src.cloud_report_upload import upload_cloud_report
+
+                    try:
+                        cloud_result = upload_cloud_report(
+                            investigation_path
+                        )
+
+                        investigation["cloud_saved"] = True
+                        investigation["cloud_object_path"] = (
+                            cloud_result["object_path"]
+                        )
+                        investigation["cloud_storage_error"] = None
+
+                    except Exception as cloud_error:
+                        investigation["cloud_saved"] = False
+                        investigation["cloud_object_path"] = None
+                        investigation["cloud_storage_error"] = str(
+                            cloud_error
+                        )
+
                     st.success("Investigation filtering completed.")
+
+                    if investigation.get("cloud_saved"):
+                        st.success(
+                            "Investigation report saved successfully "
+                            "to your private Supabase cloud folder."
+                        )
+                    else:
+                        st.warning(
+                            "Investigation completed, but the report "
+                            "was NOT saved to Supabase cloud storage. "
+                            "The local report may be lost after an "
+                            "application restart."
+                        )
+                        st.caption(
+                            investigation.get("cloud_storage_error")
+                            or "Cloud storage unavailable."
+                        )
 
                 except Exception as error:
                     st.error(f"Investigation failed: {error}")
