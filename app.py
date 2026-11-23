@@ -2001,6 +2001,129 @@ if st.sidebar.button(
 
 # END SUPABASE_DOWNLOAD_TEST_V1
 
+# SUPABASE_DELETE_TEST_V1
+with st.sidebar.form("synthetic_cloud_delete_form_v1"):
+    st.caption("Synthetic Cloud Report Deletion Test")
+
+    delete_test_confirmed = st.checkbox(
+        "I confirm deletion of the verified synthetic test CSV only.",
+        key="synthetic_cloud_delete_confirmation_v1",
+    )
+
+    delete_test_clicked = st.form_submit_button(
+        "Delete Synthetic Cloud Test Report",
+        disabled=not delete_test_confirmed,
+    )
+
+if delete_test_clicked:
+    import csv
+    from src.cloud_report_manager import list_cloud_reports
+    from src.cloud_report_download import download_cloud_report
+    from src.cloud_report_delete import delete_cloud_report
+
+    expected_rows = [
+        ["Transaction ID", "Amount", "Classification"],
+        ["TEST-001", "100", "Test"],
+        ["TEST-002", "200", "Test"],
+        ["TEST-003", "300", "Test"],
+        ["TEST-004", "400", "Test"],
+        ["TEST-005", "500", "Test"],
+    ]
+
+    found_filename = None
+
+    try:
+        if delete_test_confirmed is not True:
+            raise PermissionError("Deletion confirmation required.")
+
+        inventory = list_cloud_reports()
+
+        candidates = inventory.loc[
+            inventory["Report Type"] == "Investigation",
+            "Filename",
+        ].tolist()
+
+        for filename in candidates:
+            local_path = REPORT_DIR / filename
+
+            # Never touch an existing local report.
+            if local_path.exists() or local_path.is_symlink():
+                continue
+
+            downloaded_path = None
+
+            try:
+                result = download_cloud_report(filename)
+                downloaded_path = Path(result["local_path"])
+
+                with downloaded_path.open(
+                    "r", newline="", encoding="utf-8"
+                ) as file:
+                    actual_rows = list(csv.reader(file))
+
+                if actual_rows == expected_rows:
+                    found_filename = filename
+                    break
+
+            finally:
+                if (
+                    downloaded_path is not None
+                    and downloaded_path.is_file()
+                    and not downloaded_path.is_symlink()
+                ):
+                    downloaded_path.unlink()
+
+        if found_filename is None:
+            st.sidebar.warning(
+                "No matching synthetic test report found. "
+                "Nothing was deleted."
+            )
+        else:
+            active_paths = []
+
+            for session_key in (
+                "batch_results",
+                "investigation_results",
+            ):
+                session_result = st.session_state.get(session_key)
+
+                if isinstance(session_result, dict):
+                    for field in ("output_path", "source_report"):
+                        value = session_result.get(field)
+                        if value:
+                            active_paths.append(value)
+
+            result = delete_cloud_report(
+                filename=found_filename,
+                active_reports=active_paths,
+                confirmed=delete_test_confirmed,
+            )
+
+            remaining = list_cloud_reports()
+
+            if found_filename in remaining["Filename"].values:
+                st.sidebar.error(
+                    "Deletion could not be verified in cloud storage."
+                )
+            else:
+                st.sidebar.success(
+                    "Synthetic cloud report deleted successfully."
+                )
+                st.sidebar.info(
+                    f"Cloud reports remaining: {len(remaining)}"
+                )
+
+    except Exception as error:
+        st.sidebar.error(
+            "Synthetic cloud deletion test failed. "
+            "The requested operation was not fully verified."
+        )
+        st.sidebar.caption(type(error).__name__)
+
+# END SUPABASE_DELETE_TEST_V1
+
+
+
 
 
 
