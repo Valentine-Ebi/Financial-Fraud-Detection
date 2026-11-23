@@ -3769,6 +3769,69 @@ elif page == "Report Management":
             "session are protected."
         )
 
+
+    # SUPABASE_REPORT_MANAGEMENT_INVENTORY_V1
+    st.divider()
+    st.subheader("Supabase Cloud Reports")
+
+    st.caption(
+        "Prediction and investigation reports stored in your "
+        "private Supabase cloud folder."
+    )
+
+    try:
+        from src.cloud_report_manager import list_cloud_reports
+
+        cloud_inventory = list_cloud_reports()
+
+        cloud_count = len(cloud_inventory)
+
+        cloud_storage_mb = (
+            cloud_inventory["Size (MB)"].sum()
+            if not cloud_inventory.empty
+            else 0.0
+        )
+
+        cloud_col1, cloud_col2 = st.columns(2)
+
+        cloud_col1.metric(
+            "Cloud Reports",
+            f"{cloud_count:,}",
+        )
+
+        cloud_col2.metric(
+            "Cloud Storage (approx.)",
+            f"{cloud_storage_mb:,.2f} MB",
+        )
+
+        if cloud_inventory.empty:
+            st.info(
+                "No reports have been saved to your "
+                "Supabase cloud folder."
+            )
+        else:
+            st.dataframe(
+                cloud_inventory[
+                    [
+                        "Filename",
+                        "Report Type",
+                        "Size (MB)",
+                        "Created/Modified",
+                    ]
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    except Exception:
+        st.error(
+            "Unable to retrieve Supabase cloud reports. "
+            "Your existing local report management "
+            "remains available."
+        )
+
+    # END SUPABASE_REPORT_MANAGEMENT_INVENTORY_V1
+
     st.subheader("Delete Saved Report")
 
     st.warning(
