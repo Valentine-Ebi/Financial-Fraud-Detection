@@ -1723,6 +1723,42 @@ st.html("""
 # END FRAUD_COMPACT_OVERVIEW_V1
 
 
+
+# FRAUD_STREAMLIT_166_UI_FIX_V1
+# Restore clean navigation styling in newer Streamlit versions.
+
+st.html("""
+<style>
+@media (min-width: 769px) {
+
+    /* Hide decorative circles, not the actual radio inputs. */
+    section[data-testid="stSidebar"]
+    .st-key-dashboard_navigation
+    label[data-testid="stRadioOption"]
+    > div > div:first-child {
+        display: none !important;
+    }
+
+    /* Remove additional spacing left by the circles. */
+    section[data-testid="stSidebar"]
+    .st-key-dashboard_navigation
+    label[data-testid="stRadioOption"]
+    > div {
+        gap: 0 !important;
+    }
+
+}
+
+/* Hide automatic anchor-link icons beside section headings. */
+[data-testid="stMain"]
+[data-testid="stHeadingWithActionElements"] a {
+    display: none !important;
+}
+</style>
+""")
+
+# END FRAUD_STREAMLIT_166_UI_FIX_V1
+
 page = st.session_state["dashboard_navigation"]
 
 # ==================================================
