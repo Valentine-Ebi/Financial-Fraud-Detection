@@ -25,6 +25,9 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+st.markdown('\n<style>\n/* SIDEBAR_COLLAPSE_ALWAYS_VISIBLE_V2 */\n\n[data-testid="stSidebarCollapseButton"] {\n    opacity: 1 !important;\n    visibility: visible !important;\n    display: flex !important;\n    color: #FFFFFF !important;\n}\n\n[data-testid="stSidebarCollapseButton"] span {\n    opacity: 1 !important;\n    visibility: visible !important;\n    color: #FFFFFF !important;\n}\n\n[data-testid="stSidebarHeader"] {\n    opacity: 1 !important;\n    visibility: visible !important;\n}\n</style>\n', unsafe_allow_html=True)
+
+
 
 # ==================================================
 # FRAUD_INTELLIGENCE_AUTH_GATE_V1
