@@ -229,11 +229,18 @@ It also incorrectly flagged **95 legitimate transactions**.
 
 The test results demonstrate strong discrimination on the held-out PaySim data. However, the model should not be assumed to achieve equivalent performance on transactions from real financial institutions.
 
-### Explainability
+### Notebook workflow
 
-The development notebook includes SHAP analysis to investigate the contributions of model features to individual predictions.
+The presentation notebooks are in `Notebooks/` and run in this order:
 
-These explanations support model interpretation but do not establish causation or prove that a particular transaction is fraudulent.
+1. `01_Exploratory_Data_Analysis.ipynb` preserves the original full-dataset EDA charts and descriptive findings in a separate notebook.
+2. `02_Model_Development.ipynb` trains XGBoost, CatBoost, logistic regression, and balanced random forest on the same chronological training period. It chooses a model and threshold from validation results, presents that model's feature importance, and evaluates only that model on the held-out test period. SHAP then shows how individual features contribute to the selected model's fraud probabilities across a validation sample and two example test transactions.
+
+Install notebook dependencies with `pip install -r requirements-notebooks.txt` from the project root, then open the notebooks in VS Code. The raw PaySim CSV is expected at `Data/Raw/Financial_Fraud_Detection.csv`.
+
+SHAP is included in `requirements-notebooks.txt`. Its explanations describe model behavior; they do not alter model selection or test performance.
+
+The saved modelling notebook reports the same rounded chronological XGBoost test results shown above and includes global and individual SHAP plots. Feature importance and SHAP describe model behavior; they do not establish causation.
 
 ## 8. Fraud Intelligence Application
 
@@ -368,6 +375,7 @@ Fraud_Detection_Project/
 |-- app.py
 |-- README.md
 |-- requirements.txt
+|-- requirements-notebooks.txt
 |-- .gitignore
 |
 |-- .streamlit/
@@ -378,13 +386,17 @@ Fraud_Detection_Project/
 |   |-- chronological_model_settings.joblib
 |
 |-- Notebooks/
-|   |-- Financial_Fraud_Detection.ipynb
-|   |-- LightGBM_Experiment.ipynb
+|   |-- 01_Exploratory_Data_Analysis.ipynb
+|   |-- 02_Model_Development.ipynb
 |
 |-- src/
 |   |-- config.py
 |   |-- preprocessing.py
 |   |-- train.py
+|   |-- notebook_data.py
+|   |-- notebook_evaluation.py
+|   |-- notebook_explainability.py
+|   |-- notebook_models.py
 |   |-- predict.py
 |   |-- batch_predict.py
 |   |-- utils.py
@@ -408,6 +420,10 @@ The structure above summarizes the principal development components. Local datas
 | `src/config.py` | Central configuration and model paths |
 | `src/preprocessing.py` | Transaction data preprocessing and validation |
 | `src/train.py` | Model training, chronological splitting and evaluation |
+| `src/notebook_data.py` | Notebook data loading, chronological splitting, and feature preparation |
+| `src/notebook_evaluation.py` | Validation comparison, selected-model feature importance, and final test evaluation |
+| `src/notebook_explainability.py` | SHAP explanations for the selected model |
+| `src/notebook_models.py` | Candidate model training for validation comparison |
 | `src/predict.py` | Model loading and prediction |
 | `src/batch_predict.py` | Batch prediction processing |
 | `src/utils.py` | Supporting utilities and logging |
@@ -436,7 +452,7 @@ The application supports:
 
 The cloud reporting workflow applies a **20 MB CSV upload limit**.
 
-## 11 Technologies Used
+## 11. Technologies Used
 
 | Technology | Application |
 |---|---|
@@ -450,7 +466,8 @@ The cloud reporting workflow applies a **20 MB CSV upload limit**.
 | Jupyter Notebook | Exploratory data analysis and model experimentation |
 | VS Code | Python development environment |
 | Git and GitHub | Version control and project documentation |
-| SHAP | Model interpretation in the development notebook |
+| CatBoost and imbalanced-learn | Additional validation-only model candidates |
+| SHAP | Global and individual explanations of the selected model |
 | Streamlit | Interactive web application |
 | Google OAuth | Account authentication |
 | Supabase | Cloud report storage |
@@ -485,7 +502,7 @@ The model was developed using PaySim synthetic financial transaction data. Perfo
 
 The current application primarily supports CSV-based transaction analysis rather than direct real-time transaction interception.
 
-## 17. Future Improvements
+## 14. Future Improvements
 
 Potential future development includes:
 
@@ -501,7 +518,7 @@ Potential future development includes:
 
 These are proposed enhancements, not capabilities claimed to be present in the current release.
 
-## 18. Conclusion
+## 15. Conclusion
 
 Fraud Intelligence demonstrates the end-to-end development of an AI-powered financial fraud detection system, from dataset exploration and machine learning model training to interactive deployment and cloud-based reporting.
 

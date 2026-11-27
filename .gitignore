@@ -49,6 +49,8 @@ Models/chronological_model_settings.joblib
 Models/pre_transaction_xgboost_model.joblib
 Models/xgboost_chronological_model.joblib
 Models/xgboost_fraud_model_v2.joblib
+Models/selected_fraud_model.joblib
+Models/selected_model_settings.joblib
 
 # FRAUD_INTELLIGENCE_DEPLOYMENT_EXCLUSIONS
 /Reports/
