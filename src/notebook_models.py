@@ -1,7 +1,9 @@
+
 """Candidate training for the chronological notebook comparison."""
 
 from catboost import CatBoostClassifier
 from imblearn.ensemble import BalancedRandomForestClassifier
+import lightgbm as lgb
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -11,13 +13,15 @@ from .config import RANDOM_STATE, XGB_PARAMS
 
 
 def train_candidates(X_train, y_train, X_validation, y_validation):
-    """Fit four candidates; use validation only for training and selection."""
+    """Fit five candidates; use validation only for training and selection."""
     fraud_count = int(y_train.sum())
     if fraud_count == 0:
         raise ValueError("Training data contains no fraud cases.")
 
+    scale_pos_weight = (len(y_train) - fraud_count) / fraud_count
+
     xgb_parameters = XGB_PARAMS.copy()
-    xgb_parameters["scale_pos_weight"] = (len(y_train) - fraud_count) / fraud_count
+    xgb_parameters["scale_pos_weight"] = scale_pos_weight
     xgboost = XGBClassifier(**xgb_parameters)
     xgboost.fit(
         X_train,
@@ -47,6 +51,23 @@ def train_candidates(X_train, y_train, X_validation, y_validation):
         verbose=False,
     )
 
+    lightgbm = lgb.LGBMClassifier(
+        n_estimators=300,
+        learning_rate=0.05,
+        scale_pos_weight=scale_pos_weight,
+        random_state=RANDOM_STATE,
+        n_jobs=-1,
+        verbose=-1,
+    )
+    lightgbm.fit(
+        X_train,
+        y_train,
+        eval_X=X_validation,
+        eval_y=y_validation,
+        eval_metric="auc",
+        callbacks=[lgb.early_stopping(stopping_rounds=50, verbose=False)],
+    )
+
     logistic = make_pipeline(
         StandardScaler(),
         LogisticRegression(
@@ -74,6 +95,7 @@ def train_candidates(X_train, y_train, X_validation, y_validation):
     return {
         "XGBoost": xgboost,
         "CatBoost": catboost,
+        "LightGBM": lightgbm,
         "Logistic Regression": logistic,
         "Balanced Random Forest": forest,
     }
