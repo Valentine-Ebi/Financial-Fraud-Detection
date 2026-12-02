@@ -240,17 +240,20 @@ if not st.user.is_logged_in:
                 key="fraud_google_login",
                 use_container_width=True,
             ):
+              
                 st.login()
 
             st.markdown(
                 """
                 <div class="fraud-login-note">
-                    Secure Google authentication<br>
-                    Access is restricted to authorized accounts.
+                     Secure Google authentication<br>
+                     Sign in with your verified Google account
+                     to access Fraud Intelligence.
                 </div>
                 """,
                 unsafe_allow_html=True,
-            )
+        )
+
 
     st.markdown(
         """
@@ -264,31 +267,26 @@ if not st.user.is_logged_in:
     st.stop()
 
 # Check the approved-user allowlist.
-try:
-    allowed_emails = {
-        str(email).strip().lower()
-        for email in st.secrets["access"]["allowed_emails"]
-        if str(email).strip()
-    }
-except (KeyError, TypeError, AttributeError):
-    st.error("Access control configuration is unavailable.")
+
+# Verify that the user has a verified Google account
+email_verified = st.user.get("email_verified") is True
+
+if not current_email or not email_verified:
+    st.error(
+        "Access denied. Please sign in with a "
+        "verified Google account."
+    )
     st.stop()
 
-current_email = str(
-    st.user.get("email", "")
-).strip().lower()
+
+
 
 email_verified = st.user.get("email_verified") is True
 
-if (
-    not allowed_emails
-    or not current_email
-    or not email_verified
-    or current_email not in allowed_emails
-):
+if not current_email or not email_verified:
     st.error(
-        "Access denied. This Google account is "
-        "not authorized to use Fraud Intelligence."
+        "Access denied. Please sign in with a verified "
+        "Google account to use Fraud Intelligence."
     )
 
     if st.button(
@@ -298,6 +296,7 @@ if (
         st.logout()
 
     st.stop()
+
 
 
 # Authorized users continue to the dashboard.
