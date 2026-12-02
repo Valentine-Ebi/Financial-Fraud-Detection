@@ -1,4 +1,5 @@
-﻿"""Private Supabase report inventory for authenticated Streamlit users."""
+﻿
+"""Private Supabase report inventory for authenticated Streamlit users."""
 
 import json
 import re
@@ -28,6 +29,7 @@ COLUMNS = [
 
 def _authenticated_account_id():
     """Derive the storage identity from trusted Streamlit OAuth state."""
+
     if not st.user.is_logged_in:
         raise PermissionError("Google authentication is required.")
 
@@ -35,13 +37,9 @@ def _authenticated_account_id():
     subject = str(st.user.get("sub", "")).strip()
     verified = st.user.get("email_verified", False)
 
-    allowed = {
-        str(item).strip().lower()
-        for item in st.secrets["access"]["allowed_emails"]
-    }
-
-    if not email or email not in allowed:
-        raise PermissionError("This account is not authorized.")
+    # Allow any authenticated Google account with a verified email.
+    if not email:
+        raise PermissionError("Google account email is missing.")
 
     if verified not in (True, "true", "True"):
         raise PermissionError("Google email is not verified.")
@@ -49,6 +47,7 @@ def _authenticated_account_id():
     if not subject:
         raise PermissionError("Google account identity is missing.")
 
+    # Create a unique storage identifier for each Google account.
     account_id = sha256(subject.encode("utf-8")).hexdigest()
 
     if not ACCOUNT_PATTERN.fullmatch(account_id):
@@ -59,6 +58,7 @@ def _authenticated_account_id():
 
 def list_cloud_reports():
     """List current user's private CSV reports; never read file content."""
+
     account_id = _authenticated_account_id()
 
     config = st.secrets["supabase"]
@@ -108,6 +108,7 @@ def list_cloud_reports():
                 request, timeout=20
             ) as response:
                 items = json.load(response)
+
         except urllib.error.HTTPError as exc:
             raise RuntimeError(
                 f"Supabase report listing failed (HTTP {exc.code})."
@@ -137,6 +138,7 @@ def list_cloud_reports():
                 ).astimezone(timezone.utc).strftime(
                     "%Y-%m-%d %H:%M:%S UTC"
                 )
+
             except (ValueError, TypeError):
                 timestamp = ""
 
