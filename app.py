@@ -1,4 +1,6 @@
 
+import logging
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -12,6 +14,72 @@ from src.batch_predict import process_large_csv
 from src.investigation import filter_prediction_report
 from src.report_manager import list_generated_reports, delete_generated_report
 from src.predict import load_model_bundle
+
+
+logger = logging.getLogger(__name__)
+
+
+def _restrict_investigation_probability_band(result, lower, upper):
+    """Keep only (lower, upper] probabilities in an investigation report."""
+
+    output_path = Path(result["output_path"])
+    filtered_path = output_path.with_name(
+        output_path.stem + "_band_tmp.csv"
+    )
+    total = 0
+    amount_sum = 0.0
+    preview_parts = []
+    preview_remaining = 1000
+    try:
+        for chunk in pd.read_csv(output_path, chunksize=50000):
+            if "fraud_probability" not in chunk.columns:
+                raise ValueError("Prediction report has no fraud_probability column.")
+            probabilities = pd.to_numeric(
+                chunk["fraud_probability"], errors="coerce"
+            )
+            matched = chunk.loc[
+                probabilities.gt(lower) & probabilities.le(upper)
+            ]
+            matched.to_csv(
+                filtered_path,
+                mode="w" if total == 0 and not filtered_path.exists() else "a",
+                header=not filtered_path.exists(),
+                index=False,
+            )
+            total += len(matched)
+            if "amount" in matched.columns:
+                amount_sum += pd.to_numeric(
+                    matched["amount"], errors="coerce"
+                ).fillna(0).sum()
+            if preview_remaining and not matched.empty:
+                part = matched.head(preview_remaining)
+                preview_parts.append(part)
+                preview_remaining -= len(part)
+        # Preserve the header even for zero matches.
+        if not filtered_path.exists():
+            pd.read_csv(output_path, nrows=0).to_csv(filtered_path, index=False)
+        os.replace(filtered_path, output_path)
+    finally:
+        filtered_path.unlink(missing_ok=True)
+    result["matched_transactions"] = total
+    result["matched_amount"] = float(amount_sum)
+    result["preview"] = (
+        pd.concat(preview_parts, ignore_index=True)
+        if preview_parts else pd.read_csv(output_path, nrows=0)
+    )
+    return result
+
+
+def _cloud_reports_configured():
+    """Check whether this Streamlit environment can use cloud reports."""
+    try:
+        settings = st.secrets["supabase"]
+        return all(
+            settings.get(name)
+            for name in ("url", "secret_key", "bucket")
+        )
+    except Exception:
+        return False
 
 
 # ==================================================
@@ -406,6 +474,11 @@ if st.session_state.get("_fraud_report_account") != account_id:
         "selected_saved_prediction_report",
         "report_to_delete",
         "_saved_report_loaded_notice",
+        "managed_report_name_cloud",
+        "managed_report_name_local",
+        "_report_loaded_notice",
+        "_report_deleted_notice",
+        "_cloud_download_v1",
     ):
         st.session_state.pop(state_key, None)
 
@@ -620,6 +693,58 @@ div[data-testid="stHeadingWithActionElements"]:has(h3) h3 {
     font-weight: 700;
 }
 
+.model-overview-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    background: #E8EFF8;
+    border-left: 4px solid #174574;
+    border-radius: 8px;
+    padding: 0.65rem 1rem;
+    margin-top: 0.75rem;
+    margin-bottom: 0.8rem;
+}
+
+.model-overview-title {
+    color: #173B63;
+    font-size: 1.5rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.model-ready-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    white-space: nowrap;
+    background: #DDF5E7;
+    border: 1px solid #A9DDBC;
+    border-radius: 999px;
+    color: #176B3B;
+    font-size: 0.85rem;
+    font-weight: 700;
+    padding: 0.35rem 0.7rem;
+}
+
+.model-ready-badge::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: 0 0 0.5rem;
+    background: #22C55E;
+    border-radius: 50%;
+}
+
+@media (max-width: 640px) {
+    .model-overview-title {
+        font-size: 1.2rem;
+    }
+    .model-ready-badge {
+        font-size: 0.75rem;
+    }
+}
+
 /* Uploads and tables */
 div[data-testid="stFileUploader"],
 div[data-testid="stDataFrame"] {
@@ -731,28 +856,6 @@ section[data-testid="stSidebar"]
 div[role="radiogroup"] input[type="radio"] {
     position: absolute;
     opacity: 0;
-}
-
-/* Sidebar status */
-.sidebar-status {
-    background: #153A35;
-    border: 1px solid #285B50;
-    border-radius: 12px;
-    padding: 1rem;
-    margin-top: 1rem;
-}
-
-.sidebar-status-title {
-    color: #86EFAC;
-    font-size: 0.9rem;
-    font-weight: 750;
-    margin-bottom: 0.7rem;
-}
-
-.sidebar-status-detail {
-    color: #CBD5E1;
-    font-size: 0.78rem;
-    margin-top: 0.35rem;
 }
 
 section[data-testid="stSidebar"] hr {
@@ -1637,24 +1740,6 @@ section[data-testid="stSidebar"] hr {
         margin-top: 0.2rem;
     }
 
-    .mobile-context-status {
-        display: flex;
-        align-items: center;
-        gap: 0.35rem;
-        color: #16804C;
-        font-size: 0.7rem;
-        font-weight: 700;
-        white-space: nowrap;
-    }
-
-    .mobile-status-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: #22C55E;
-        flex-shrink: 0;
-    }
-
     .mobile-context-bottom {
         display: flex;
         align-items: center;
@@ -1689,7 +1774,7 @@ section[data-testid="stSidebar"] hr {
 # MOBILE_BOTTOM_NAV_V1
 NAV_PAGES = [
     "Overview",
-    "Fraud Detection",
+    "Upload File",
     "Fraud Analytics",
     "Transaction Investigation",
     "Report Management",
@@ -1697,11 +1782,16 @@ NAV_PAGES = [
 
 NAV_LABELS = {
     "Overview": "Home",
-    "Fraud Detection": "Detect",
+    "Upload File": "Upload",
     "Fraud Analytics": "Charts",
     "Transaction Investigation": "Review",
     "Report Management": "Reports",
 }
+
+if st.session_state.get("dashboard_navigation") == "Fraud Detection":
+    st.session_state["dashboard_navigation"] = "Upload File"
+if st.session_state.get("mobile_page_navigation") == "Fraud Detection":
+    st.session_state["mobile_page_navigation"] = "Upload File"
 
 if "dashboard_navigation" not in st.session_state:
     st.session_state["dashboard_navigation"] = "Overview"
@@ -1742,32 +1832,13 @@ with st.sidebar:
 
     page = st.radio(
         "Navigation",
-        [
-            "Overview",
-            "Fraud Detection",
-            "Fraud Analytics",
-            "Transaction Investigation",
-            "Report Management",
-        ],
+        NAV_PAGES,
         key="dashboard_navigation",
         on_change=sync_mobile_navigation,
         label_visibility="collapsed",
     )
 
     st.divider()
-
-    st.markdown(
-        f"""<div class="sidebar-status">
-  <div class="sidebar-status-title">● Model Ready</div>
-  <div class="sidebar-status-detail">
-      Detection engine: XGBoost
-  </div>
-  <div class="sidebar-status-detail">
-      Decision threshold: {model_bundle['threshold']:.2f}
-  </div>
-</div>""",
-        unsafe_allow_html=True,
-    )
 
     # COMPACT_AUTH_SIDEBAR_V2
     from html import escape as escape_html
@@ -1809,11 +1880,6 @@ with st.sidebar:
         section[data-testid="stSidebar"] .sidebar-brand {
             margin-top: 0 !important;
             margin-bottom: 0.6rem !important;
-        }
-
-        section[data-testid="stSidebar"] .sidebar-status {
-            margin-top: 0.35rem !important;
-            margin-bottom: 0.35rem !important;
         }
 
         section[data-testid="stSidebar"] hr {
@@ -2141,7 +2207,7 @@ st.html(
 
 mobile_page_labels = {
     "Overview": "Home",
-    "Fraud Detection": "Detect",
+    "Upload File": "Upload",
     "Fraud Analytics": "Charts",
     "Transaction Investigation": "Review",
     "Report Management": "Reports",
@@ -2160,10 +2226,6 @@ st.markdown(
             <div class="mobile-context-subtitle">
                 FINANCIAL MONITORING
             </div>
-        </div>
-        <div class="mobile-context-status">
-            <span class="mobile-status-dot"></span>
-            Model Ready
         </div>
     </div>
     <div class="mobile-context-bottom">
@@ -2326,7 +2388,17 @@ if page == "Overview":
     )
 
 
-    st.subheader("Model Overview")
+    st.markdown(
+        """
+        <div class="model-overview-heading">
+            <span class="model-overview-title" role="heading" aria-level="2">
+                Model Overview
+            </span>
+            <span class="model-ready-badge">Model Ready</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     col1, col2, col3 = st.columns(3)
 
@@ -2373,7 +2445,7 @@ if page == "Overview":
         snap_col4.metric("Flagged Transaction Value", "-")
 
         st.info(
-            "No prediction results loaded yet. Open Fraud Detection "
+            "No prediction results loaded yet. Open Upload File "
             "to analyze a CSV file, or load an existing prediction "
             "report from Report Management."
         )
@@ -2412,7 +2484,7 @@ if page == "Overview":
 # PAGE 2 — FRAUD DETECTION
 # ==================================================
 
-elif page == "Fraud Detection":
+elif page == "Upload File":
 
     st.header("Transaction Fraud Detection")
 
@@ -2488,28 +2560,24 @@ elif page == "Fraud Detection":
 
                             st.session_state["batch_results"] = results
 
-                            # AUTOMATIC_PREDICTION_CLOUD_UPLOAD_V1
-                            # Prediction results remain available if
-                            # cloud storage is temporarily unavailable.
-                            from src.cloud_report_upload import upload_cloud_report
+                            # Save a cloud copy when this environment supports it.
+                            results["cloud_saved"] = False
+                            results["cloud_object_path"] = None
+                            if _cloud_reports_configured():
+                                from src.cloud_report_upload import upload_cloud_report
 
-                            try:
-                                upload_result = upload_cloud_report(
-                                    report_path
-                                )
-
-                                results["cloud_saved"] = True
-                                results["cloud_object_path"] = (
-                                    upload_result["object_path"]
-                                )
-                                results["cloud_storage_error"] = None
-
-                            except Exception as cloud_error:
-                                results["cloud_saved"] = False
-                                results["cloud_object_path"] = None
-                                results["cloud_storage_error"] = str(
-                                    cloud_error
-                                )
+                                try:
+                                    upload_result = upload_cloud_report(
+                                        report_path
+                                    )
+                                    results["cloud_saved"] = True
+                                    results["cloud_object_path"] = (
+                                        upload_result["object_path"]
+                                    )
+                                except Exception:
+                                    logger.exception(
+                                        "Prediction report cloud upload failed."
+                                    )
 
 
                         st.success(
@@ -2522,15 +2590,10 @@ elif page == "Fraud Detection":
                                 "to your private Supabase cloud folder."
                             )
                         else:
-                            st.warning(
-                                "Prediction completed, but the report "
-                                "was NOT saved to cloud storage. "
-                                "It is available only in the current "
-                                "application filesystem."
-                            )
-                            st.caption(
-                                results.get("cloud_storage_error")
-                                or "Cloud storage unavailable."
+                            st.info(
+                                "Prediction report saved locally. Cloud "
+                                "backup is unavailable here; download the "
+                                "CSV if you need a separate copy."
                             )
                         st.info(
                             "View results in Overview (Home), "
@@ -3064,111 +3127,96 @@ elif page == "Transaction Investigation":
         st.markdown("#### Investigation Criteria")
 
         st.caption(
-            "Select the transaction characteristics you want "
-            "to investigate. Filters apply to the full saved "
-            "prediction report, not just the preview."
+            "Choose which transactions to review, then select "
+            "Show Transactions. The selection covers the full "
+            "prediction report."
         )
 
-        with st.form("investigation_filters"):
+        filter_col1, filter_col2 = st.columns(
+            2,
+            gap="large",
+        )
 
-            filter_col1, filter_col2 = st.columns(
-                2,
-                gap="large",
-            )
+        with filter_col1:
 
-            with filter_col1:
-
-                selected_type = st.selectbox(
-                    "Transaction Type",
-                    [
-                        "All",
-                        "TRANSFER",
-                        "CASH_OUT",
-                        "CASH_IN",
-                        "PAYMENT",
-                        "DEBIT",
-                    ],
-                    help=(
-                        "Filter transactions by their "
-                        "financial transaction type."
-                    ),
-                )
-
-                minimum_amount = st.number_input(
-                    "Minimum Transaction Amount",
-                    min_value=0.0,
-                    value=0.0,
-                    step=1000.0,
-                    format="%.2f",
-                    help=(
-                        "Include transactions with an amount "
-                        "greater than or equal to this value."
-                    ),
-                )
-
-            with filter_col2:
-
-                selected_classification = st.selectbox(
-                    "Prediction Classification",
-                    [
-                        "Flagged",
-                        "Legitimate",
-                        "All",
-                    ],
-                    help=(
-                        "Choose model-flagged transactions, "
-                        "legitimate predictions, or both."
-                    ),
-                )
-
-                minimum_probability = st.slider(
-                    "Minimum Fraud Probability",
-                    min_value=0.0,
-                    max_value=1.0,
-                    value=0.99,
-                    step=0.01,
-                    format="%.2f",
-                    help=(
-                        "Include transactions whose estimated "
-                        "fraud probability meets or exceeds "
-                        "the selected value."
-                    ),
-                )
-
-            st.divider()
-
-            limit_maximum = st.checkbox(
-                "Set a maximum transaction amount",
-                value=False,
+            selected_type = st.selectbox(
+                "Transaction Type",
+                [
+                    "All",
+                    "TRANSFER",
+                    "CASH_OUT",
+                    "CASH_IN",
+                    "PAYMENT",
+                    "DEBIT",
+                ],
                 help=(
-                    "Enable an upper transaction amount "
-                    "limit for the investigation."
+                    "Filter transactions by their "
+                    "financial transaction type."
                 ),
             )
 
-            maximum_amount = None
-
-            if limit_maximum:
-
-                maximum_amount = st.number_input(
-                    "Maximum Transaction Amount",
-                    min_value=0.0,
-                    value=1000000.0,
-                    step=1000.0,
-                    format="%.2f",
-                )
-
-            st.caption(
-                "The investigation uses model predictions. "
-                "A flagged transaction is not necessarily "
-                "a confirmed fraudulent transaction."
+        with filter_col2:
+            selected_risk_level = st.selectbox(
+                "Fraud Risk View",
+                ["Flagged", "High", "Medium", "Low", "All Risk Levels"],
+                format_func=lambda level: {
+                    "Flagged": (
+                        "Flagged for Review "
+                        f"(≥{model_bundle['threshold']:.0%})"
+                    ),
+                    "High": "High (>55–100%)",
+                    "Medium": "Medium (>30–55%)",
+                    "Low": "Low (0–30%)",
+                    "All Risk Levels": "All Transactions",
+                }[level],
+                help=(
+                    "Choose model-flagged transactions, one fraud-score "
+                    "range, or all transactions. High includes some "
+                    "transactions below the flagging threshold."
+                ),
             )
 
-            search_clicked = st.form_submit_button(
-                "Apply Investigation Filters",
-                type="primary",
-                use_container_width=True,
+        st.divider()
+
+        limit_maximum = st.checkbox(
+            "Set a maximum transaction amount",
+            value=False,
+            help=(
+                "Enable an upper transaction amount "
+                "limit for the investigation."
+            ),
+        )
+
+        maximum_amount = None
+
+        if limit_maximum:
+
+            maximum_amount = st.number_input(
+                "Maximum Transaction Amount",
+                min_value=0.0,
+                value=1000000.0,
+                step=1000.0,
+                format="%.2f",
             )
+
+        st.caption(
+            "Risk ranges use the model's estimated fraud score. "
+            "Flagged for Review shows only transactions meeting the "
+            "model's decision threshold. A score is not confirmation "
+            "of fraud."
+        )
+
+        search_clicked = st.button(
+            "Show Transactions",
+            type="primary",
+            use_container_width=True,
+        )
+
+        current_filters = (
+            selected_type,
+            selected_risk_level,
+            maximum_amount,
+        )
 
         source_report = Path(results["output_path"])
 
@@ -3185,60 +3233,72 @@ elif page == "Transaction Investigation":
                     )
 
                     with st.spinner("Filtering prediction records..."):
+                        risk_bands = {
+                            "Low": (-1.0, 0.30),
+                            "Medium": (0.30, 0.55),
+                            "High": (0.55, 1.0),
+                        }
+                        lower, upper = risk_bands.get(
+                            selected_risk_level, (0.0, 1.0)
+                        )
                         investigation = filter_prediction_report(
                             input_path=source_report,
                             output_path=investigation_path,
                             transaction_type=selected_type,
-                            classification=selected_classification,
-                            min_amount=minimum_amount,
+                            classification=(
+                                "Flagged" if selected_risk_level == "Flagged"
+                                else "All"
+                            ),
+                            min_amount=0.0,
                             max_amount=maximum_amount,
-                            min_probability=minimum_probability,
+                            min_probability=(
+                                model_bundle["threshold"]
+                                if selected_risk_level == "Flagged"
+                                else max(0.0, lower)
+                            ),
                             chunk_size=50000,
                             preview_limit=1000,
                         )
+                        if selected_risk_level in risk_bands:
+                            investigation = (
+                                _restrict_investigation_probability_band(
+                                    investigation, lower, upper
+                                )
+                            )
 
                     investigation["source_report"] = str(source_report)
+                    investigation["applied_filters"] = current_filters
                     st.session_state["investigation_results"] = investigation
 
-                    # AUTOMATIC_INVESTIGATION_CLOUD_UPLOAD_V1
-                    # Cloud errors must not invalidate investigation results.
-                    from src.cloud_report_upload import upload_cloud_report
+                    # Save a cloud copy when this environment supports it.
+                    investigation["cloud_saved"] = False
+                    investigation["cloud_object_path"] = None
+                    if _cloud_reports_configured():
+                        from src.cloud_report_upload import upload_cloud_report
 
-                    try:
-                        cloud_result = upload_cloud_report(
-                            investigation_path
-                        )
+                        try:
+                            cloud_result = upload_cloud_report(
+                                investigation_path
+                            )
+                            investigation["cloud_saved"] = True
+                            investigation["cloud_object_path"] = (
+                                cloud_result["object_path"]
+                            )
+                        except Exception:
+                            logger.exception(
+                                "Investigation report cloud upload failed."
+                            )
 
-                        investigation["cloud_saved"] = True
-                        investigation["cloud_object_path"] = (
-                            cloud_result["object_path"]
-                        )
-                        investigation["cloud_storage_error"] = None
-
-                    except Exception as cloud_error:
-                        investigation["cloud_saved"] = False
-                        investigation["cloud_object_path"] = None
-                        investigation["cloud_storage_error"] = str(
-                            cloud_error
-                        )
-
-                    st.success("Investigation filtering completed.")
+                    st.success("Investigation results saved locally.")
 
                     if investigation.get("cloud_saved"):
-                        st.success(
-                            "Investigation report saved successfully "
-                            "to your private Supabase cloud folder."
+                        st.caption(
+                            "A cloud copy is also available in Report Management."
                         )
                     else:
-                        st.warning(
-                            "Investigation completed, but the report "
-                            "was NOT saved to Supabase cloud storage. "
-                            "The local report may be lost after an "
-                            "application restart."
-                        )
-                        st.caption(
-                            investigation.get("cloud_storage_error")
-                            or "Cloud storage unavailable."
+                        st.info(
+                            "Cloud backup is unavailable here. Download "
+                            "the CSV if you need a separate copy."
                         )
 
                 except Exception as error:
@@ -3251,8 +3311,23 @@ elif page == "Transaction Investigation":
         if (
             investigation is not None
             and investigation.get("source_report") == str(source_report)
+            and investigation.get("applied_filters") != current_filters
+        ):
+            st.info(
+                "Selection changed. Select Show Transactions "
+                "to update the table."
+            )
+            investigation = None
+
+        if (
+            investigation is not None
+            and investigation.get("source_report") == str(source_report)
         ):
             st.subheader("Investigation Results")
+            st.caption(
+                f"Applied: {selected_type} transactions · "
+                f"{selected_risk_level} risk"
+            )
 
             inv_col1, inv_col2 = st.columns(2)
 
@@ -3273,8 +3348,8 @@ elif page == "Transaction Investigation":
             if investigation["matched_transactions"] == 0:
                 st.info(
                     "No transactions match the selected filters. "
-                    "Try adjusting the transaction type, amount "
-                    "range, classification, or probability."
+                    "Try adjusting the transaction type, maximum "
+                    "amount, or risk level."
                 )
             else:
                 # Professional investigation results table
@@ -3286,6 +3361,7 @@ elif page == "Transaction Investigation":
                     "type",
                     "amount",
                     "fraud_probability",
+                    "predicted_fraud",
                     "step",
                     "nameOrig",
                     "nameDest",
@@ -3325,11 +3401,20 @@ elif page == "Transaction Investigation":
                         ) * 100
                     )
 
+                if "predicted_fraud" in display_data.columns:
+                    display_data["predicted_fraud"] = (
+                        pd.to_numeric(
+                            display_data["predicted_fraud"],
+                            errors="coerce",
+                        ).map({0: "Not flagged", 1: "Flagged"})
+                    )
+
                 # Professional column names.
                 column_names = {
                     "type": "Transaction Type",
                     "amount": "Transaction Amount",
                     "fraud_probability": "Fraud Probability (%)",
+                    "predicted_fraud": "Model Decision",
                     "step": "Transaction Step",
                     "nameOrig": "Source Account",
                     "nameDest": "Destination Account",
@@ -3368,69 +3453,13 @@ elif page == "Transaction Investigation":
                     na_rep="?",
                 )
 
-                                # Select investigation table layout
-                table_view = st.radio(
-                    "Investigation Table View",
-                    ["Full Table", "Compact Table"],
-                    horizontal=True,
-                    key="investigation_table_view",
-                    help="Select Compact Table for mobile devices.",
+                # One table presents every selected transaction consistently.
+                st.dataframe(
+                    formatted_table,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=440,
                 )
-
-                if table_view == "Compact Table":
-                    compact_columns = [
-                        "Transaction Type",
-                        "Transaction Amount",
-                        "Fraud Probability (%)",
-                        "Transaction Step",
-                    ]
-
-                    compact_data = display_data[
-                        compact_columns
-                    ].copy()
-
-                    compact_format_rules = {
-                        column: rule
-                        for column, rule in format_rules.items()
-                        if column in compact_columns
-                    }
-
-                    st.dataframe(
-                        compact_data.style.format(
-                            compact_format_rules,
-                            na_rep="?",
-                        ),
-                        use_container_width=True,
-                        hide_index=True,
-                        height=440,
-                    )
-
-                else:
-                    st.dataframe(
-                        formatted_table,
-                        use_container_width=True,
-                        hide_index=True,
-                        height=440,
-                    )
-
-                # Retain all original columns for review.
-                with st.expander(
-                    "View Full Transaction Details"
-                ):
-                    st.dataframe(
-                        full_preview,
-                        use_container_width=True,
-                        hide_index=True,
-                        height=400,
-                    )
-
-                    st.caption(
-                        "This view includes the original "
-                        "transaction fields. If isFraud "
-                        "is present, it represents the "
-                        "dataset's known fraud label, "
-                        "not the model prediction."
-                    )
 
             filtered_path = Path(investigation["output_path"])
 
@@ -3447,20 +3476,6 @@ elif page == "Transaction Investigation":
                         "The filtered report is available in "
                         f"the project Reports folder: {filtered_path}"
                     )
-
-        st.subheader("Prediction Results Preview")
-        st.caption("Displaying up to 1,000 transactions.")
-        st.dataframe(
-            results["result_preview"],
-            use_container_width=True,
-        )
-
-        st.subheader("Potentially Fraudulent Transactions")
-        st.caption("Displaying up to 1,000 flagged transactions.")
-        st.dataframe(
-            results["flagged_preview"],
-            use_container_width=True,
-        )
 
         output_path = Path(results["output_path"])
 
@@ -3495,685 +3510,222 @@ elif page == "Transaction Investigation":
 elif page == "Report Management":
 
     st.header("Report Management")
+    st.write("Review, load, download, and manage your saved reports.")
 
-    st.write(
-        "View prediction and investigation reports saved "
-        "in the project's Reports folder."
-    )
-
-
-    # SAVED_REPORT_LOADING_V1
-    st.subheader("Load Saved Prediction Report")
-
-    st.caption(
-        "Reopen a previously processed prediction report "
-        "without running the XGBoost model again."
-    )
-
-    saved_prediction_files = sorted(
-        (
-            path
-            for path in REPORT_DIR.glob(
-                "fraud_predictions_*.csv"
-            )
-            if path.is_file()
-        ),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-
-    if not saved_prediction_files:
-        st.info(
-            "No saved prediction reports are available."
+    if _cloud_reports_configured():
+        report_source = st.radio(
+            "Report Source",
+            ["Cloud", "Local"],
+            horizontal=True,
+            key="report_management_source",
         )
-
     else:
-        saved_report_names = [
-            path.name for path in saved_prediction_files
-        ]
+        st.session_state.pop("report_management_source", None)
+        report_source = "Local"
 
-        selected_saved_report = st.selectbox(
-            "Select Saved Prediction Report",
-            options=saved_report_names,
-            key="selected_saved_prediction_report",
-        )
+    loaded_notice = st.session_state.pop("_report_loaded_notice", None)
+    deleted_notice = st.session_state.pop("_report_deleted_notice", None)
+    if loaded_notice:
+        st.success(loaded_notice)
+    if deleted_notice:
+        st.success(deleted_notice)
 
-        if st.session_state.pop(
-            "_saved_report_loaded_notice", False
-        ):
-            st.success(
-                "Saved prediction report loaded successfully. "
-                "Open Home, Charts or Review to examine it."
-            )
+    # Show one inventory for the selected storage location.
+    if report_source == "Cloud":
+        try:
+            from src.cloud_report_manager import list_cloud_reports
 
-        if st.button(
-            "Load Selected Report",
-            key="load_selected_prediction_report",
-            type="primary",
-        ):
-            try:
-                from src.saved_report_loader import (
-                    load_saved_prediction_report,
-                )
-
-                selected_path = (
-                    REPORT_DIR / selected_saved_report
-                )
-
-                with st.spinner(
-                    "Loading saved prediction results..."
-                ):
-                    loaded_results = (
-                        load_saved_prediction_report(
-                            report_path=selected_path,
-                            reports_dir=REPORT_DIR,
-                            chunk_size=50000,
-                        )
-                    )
-
-                st.session_state[
-                    "batch_results"
-                ] = loaded_results
-
-                st.session_state.pop(
-                    "investigation_results",
-                    None,
-                )
-
-                st.session_state[
-                    "_saved_report_loaded_notice"
-                ] = True
-
-                st.rerun()
-
-            except Exception as error:
-                st.error(
-                    "Unable to load the selected report."
-                )
-                st.error(str(error))
-
-
-
-    # SUPABASE_SAVED_PREDICTION_LOADING_V1
-    st.subheader("Load Cloud Prediction Report")
-
-    st.caption(
-        "Reopen a prediction report saved in Supabase "
-        "without rerunning the XGBoost model."
-    )
-
-    try:
-        from src.cloud_report_manager import list_cloud_reports
-
-        cloud_prediction_inventory = list_cloud_reports()
-
-        cloud_prediction_inventory = (
-            cloud_prediction_inventory.loc[
-                cloud_prediction_inventory["Report Type"]
-                == "Prediction"
-            ]
-        )
-
-        cloud_prediction_names = (
-            cloud_prediction_inventory["Filename"].tolist()
-        )
-
-        if not cloud_prediction_names:
-            st.info(
-                "No cloud prediction reports are available "
-                "for this Google account."
-            )
-
-        else:
-            chosen_cloud_report = st.selectbox(
-                "Select Cloud Prediction Report",
-                options=cloud_prediction_names,
-                key="selected_cloud_prediction_report",
-            )
-
-            if st.session_state.pop(
-                "_cloud_prediction_loaded_notice",
-                False,
-            ):
-                st.success(
-                    "Cloud prediction report loaded successfully. "
-                    "Open Overview, Fraud Analytics, or "
-                    "Transaction Investigation to examine it."
-                )
-
-            if st.button(
-                "Load Cloud Report",
-                key="load_cloud_prediction_report_v1",
-                type="primary",
-            ):
-                from src.cloud_report_download import (
-                    download_cloud_report,
-                )
-                from src.saved_report_loader import (
-                    load_saved_prediction_report,
-                )
-
-                try:
-                    cloud_local_path = (
-                        REPORT_DIR / chosen_cloud_report
-                    )
-
-                    with st.spinner(
-                        "Retrieving and loading cloud predictions..."
-                    ):
-                        if not cloud_local_path.exists():
-                            download_result = (
-                                download_cloud_report(
-                                    chosen_cloud_report
-                                )
-                            )
-                            cloud_local_path = Path(
-                                download_result["local_path"]
-                            )
-
-                        elif (
-                            cloud_local_path.is_symlink()
-                            or not cloud_local_path.is_file()
-                        ):
-                            raise ValueError(
-                                "Invalid existing local report."
-                            )
-
-                        loaded_cloud_results = (
-                            load_saved_prediction_report(
-                                report_path=cloud_local_path,
-                                reports_dir=REPORT_DIR,
-                                chunk_size=50000,
-                            )
-                        )
-
-                    st.session_state[
-                        "batch_results"
-                    ] = loaded_cloud_results
-
-                    st.session_state.pop(
-                        "investigation_results",
-                        None,
-                    )
-
-                    st.session_state[
-                        "_cloud_prediction_loaded_notice"
-                    ] = True
-
-                    st.rerun()
-
-                except Exception as error:
-                    st.error(
-                        "Unable to load the selected cloud report."
-                    )
-                    st.error(str(error))
-
-    except Exception:
-        st.error(
-            "Unable to retrieve the cloud prediction list."
-        )
-
-    # END SUPABASE_SAVED_PREDICTION_LOADING_V1
-
-    if st.button("Refresh Report List"):
-        st.rerun()
-
-    report_inventory = list_generated_reports(REPORT_DIR)
-
-    if report_inventory.empty:
-        st.info(
-            "No generated prediction or investigation reports found."
-        )
-
+            report_inventory = list_cloud_reports()
+        except Exception:
+            report_inventory = None
+            st.error("Unable to retrieve your cloud reports right now.")
     else:
-        report_count = len(report_inventory)
+        report_inventory = list_generated_reports(REPORT_DIR)
 
-        total_bytes = sum(
-            Path(path).stat().st_size
-            for path in report_inventory["Path"]
-        )
-
-        report_col1, report_col2 = st.columns(2)
-
-        report_col1.metric(
-            "Saved Reports",
-            f"{report_count:,}",
-        )
-        report_col2.metric(
-            "Report Storage",
-            f"{total_bytes / (1024 ** 2):,.2f} MB",
-        )
-
-        st.dataframe(
-            report_inventory[
-                [
-                    "Filename",
-                    "Report Type",
-                    "Size (MB)",
-                    "Created/Modified",
-                ]
-            ],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-        st.caption(
-            "Only application-generated prediction and investigation "
-            "reports are listed. Inactive reports can be deleted after "
-            "explicit confirmation. Reports currently active in this "
-            "session are protected."
-        )
-
-
-    # SUPABASE_REPORT_MANAGEMENT_INVENTORY_V1
-    st.divider()
-    st.subheader("Supabase Cloud Reports")
-
-    st.caption(
-        "Prediction and investigation reports stored in your "
-        "private Supabase cloud folder."
-    )
-
-    try:
-        from src.cloud_report_manager import list_cloud_reports
-
-        cloud_inventory = list_cloud_reports()
-
-        cloud_count = len(cloud_inventory)
-
-        cloud_storage_mb = (
-            cloud_inventory["Size (MB)"].sum()
-            if not cloud_inventory.empty
-            else 0.0
-        )
-
-        cloud_col1, cloud_col2 = st.columns(2)
-
-        cloud_col1.metric(
-            "Cloud Reports",
-            f"{cloud_count:,}",
-        )
-
-        cloud_col2.metric(
-            "Cloud Storage (approx.)",
-            f"{cloud_storage_mb:,.2f} MB",
-        )
-
-        if cloud_inventory.empty:
-            st.info(
-                "No reports have been saved to your "
-                "Supabase cloud folder."
-            )
+    if report_inventory is not None:
+        if report_inventory.empty:
+            st.info(f"No {report_source.lower()} reports are available.")
         else:
+            count_col, storage_col = st.columns(2)
+            count_col.metric("Saved Reports", f"{len(report_inventory):,}")
+            storage_col.metric(
+                "Report Storage",
+                f"{report_inventory['Size (MB)'].sum():,.2f} MB",
+            )
+
             st.dataframe(
-                cloud_inventory[
-                    [
-                        "Filename",
-                        "Report Type",
-                        "Size (MB)",
-                        "Created/Modified",
-                    ]
+                report_inventory[
+                    ["Filename", "Report Type", "Size (MB)", "Created/Modified"]
                 ],
                 use_container_width=True,
                 hide_index=True,
             )
 
-    except Exception:
-        st.error(
-            "Unable to retrieve Supabase cloud reports. "
-            "Your existing local report management "
-            "remains available."
-        )
-
-    # END SUPABASE_REPORT_MANAGEMENT_INVENTORY_V1
-
-    # SUPABASE_REPORT_DOWNLOAD_UI_V1
-    st.subheader("Download Cloud Report")
-    st.caption(
-        "Download a saved prediction or investigation CSV "
-        "from your private Supabase storage."
-    )
-
-    try:
-        from src.cloud_report_manager import list_cloud_reports
-        from src.cloud_report_download import (
-            download_cloud_report_bytes,
-        )
-
-        downloadable_reports = list_cloud_reports()
-
-        if downloadable_reports.empty:
-            st.info("No cloud reports are available for download.")
-        else:
-            selected_cloud_download = st.selectbox(
-                "Select Cloud Report to Download",
-                options=downloadable_reports["Filename"].tolist(),
-                key="selected_cloud_report_download_v1",
+            selected_report = st.selectbox(
+                "Select Report",
+                options=report_inventory["Filename"].tolist(),
+                key=f"managed_report_name_{report_source.lower()}",
             )
-
-            if st.button(
-                "Prepare Cloud Download",
-                key="prepare_cloud_download_v1",
-            ):
-                try:
-                    with st.spinner("Retrieving report from Supabase..."):
-                        report_bytes = download_cloud_report_bytes(
-                            selected_cloud_download
-                        )
-
-                    st.session_state["_cloud_download_v1"] = {
-                        "account_id": account_id,
-                        "filename": selected_cloud_download,
-                        "content": report_bytes,
-                    }
-
-                    st.success("Cloud report ready for download.")
-
-                except Exception:
-                    st.session_state.pop(
-                        "_cloud_download_v1", None
-                    )
-                    st.error(
-                        "Unable to retrieve the selected cloud report."
-                    )
-
-            prepared = st.session_state.get("_cloud_download_v1")
-
-            if (
-                isinstance(prepared, dict)
-                and prepared.get("account_id") == account_id
-                and prepared.get("filename") == selected_cloud_download
-            ):
-                st.download_button(
-                    "Download Selected CSV",
-                    data=prepared["content"],
-                    file_name=selected_cloud_download,
-                    mime="text/csv",
-                    key="download_prepared_cloud_csv_v1",
-                )
-            elif isinstance(prepared, dict):
-                st.session_state.pop("_cloud_download_v1", None)
-
-    except Exception:
-        st.error("Unable to display cloud report downloads.")
-
-    # END SUPABASE_REPORT_DOWNLOAD_UI_V1
-
-    # SUPABASE_REPORT_DELETE_UI_V1
-    st.divider()
-    st.subheader("Delete Cloud Report")
-
-    st.warning(
-        "Deleting a cloud report permanently removes it from "
-        "Supabase. Reports currently active in this session "
-        "cannot be deleted."
-    )
-
-    try:
-        from src.cloud_report_manager import list_cloud_reports
-        from src.cloud_report_delete import delete_cloud_report
-
-        deletion_inventory = list_cloud_reports()
-
-        if deletion_inventory.empty:
-            st.info("No cloud reports are available for deletion.")
-
-        else:
-            selected_cloud_delete = st.selectbox(
-                "Select Cloud Report to Delete",
-                options=deletion_inventory["Filename"].tolist(),
-                key="selected_cloud_report_delete_v1",
-            )
-
-            selected_details = deletion_inventory.loc[
-                deletion_inventory["Filename"]
-                == selected_cloud_delete
+            selected_details = report_inventory.loc[
+                report_inventory["Filename"] == selected_report
             ].iloc[0]
+            report_type = selected_details["Report Type"]
+            selected_path = REPORT_DIR / selected_report
 
-            st.write(
-                "Selected report:",
-                selected_details["Filename"],
-            )
-            st.write(
-                "Report type:",
-                selected_details["Report Type"],
-            )
-            st.write(
-                "File size:",
-                f"{selected_details['Size (MB)']:.2f} MB",
-            )
-
-            active_cloud_paths = set()
-
-            for session_key in (
-                "batch_results",
-                "investigation_results",
-            ):
-                session_result = st.session_state.get(
-                    session_key
-                )
-
+            active_report_paths = set()
+            for session_key in ("batch_results", "investigation_results"):
+                session_result = st.session_state.get(session_key)
                 if isinstance(session_result, dict):
-                    for field in (
-                        "output_path",
-                        "source_report",
-                    ):
+                    for field in ("output_path", "source_report"):
                         active_value = session_result.get(field)
-
                         if active_value:
-                            active_cloud_paths.add(
+                            active_report_paths.add(
                                 str(Path(active_value).resolve())
                             )
-
-            selected_local_path = (
-                REPORT_DIR / selected_cloud_delete
-            ).resolve()
-
             report_is_active = (
-                str(selected_local_path) in active_cloud_paths
+                str(selected_path.resolve()) in active_report_paths
             )
 
-            if report_is_active:
-                st.info(
-                    "This report is currently active in your "
-                    "session and cannot be deleted."
+            action_col1, action_col2 = st.columns(2)
+            with action_col1:
+                load_clicked = st.button(
+                    "Load Prediction Report",
+                    key="load_managed_report",
+                    disabled=report_type != "Prediction",
+                    use_container_width=True,
                 )
-
-            with st.form("cloud_report_delete_form_v1"):
-
-                cloud_delete_confirmed = st.checkbox(
-                    "I understand that deleting this cloud "
-                    "report is permanent.",
-                    value=False,
-                )
-
-                cloud_delete_clicked = st.form_submit_button(
-                    "Delete Selected Cloud Report",
-                )
-
-            if cloud_delete_clicked:
-
-                if not cloud_delete_confirmed:
-                    st.error(
-                        "You must confirm cloud deletion."
+            with action_col2:
+                if report_source == "Cloud":
+                    prepare_download = st.button(
+                        "Prepare Download",
+                        key="prepare_managed_cloud_download",
+                        use_container_width=True,
                     )
-
-                elif report_is_active:
-                    st.error(
-                        "An active report cannot be deleted."
-                    )
-
                 else:
-                    try:
-                        deletion_result = delete_cloud_report(
-                            filename=selected_cloud_delete,
-                            active_reports=list(
-                                active_cloud_paths
-                            ),
-                            confirmed=True,
+                    prepare_download = False
+                    if (
+                        selected_path.is_file()
+                        and not selected_path.is_symlink()
+                        and selected_path.stat().st_size <= 20 * 1024 * 1024
+                    ):
+                        st.download_button(
+                            "Download CSV",
+                            data=selected_path.read_bytes(),
+                            file_name=selected_report,
+                            mime="text/csv",
+                            key="download_managed_local_report",
+                            use_container_width=True,
                         )
+                    else:
+                        st.info("This local report is unavailable or exceeds 20 MB.")
 
-                        # Verify that Supabase no longer lists it.
-                        remaining_reports = list_cloud_reports()
-
-                        if (
-                            selected_cloud_delete
-                            in remaining_reports["Filename"].values
-                        ):
-                            st.error(
-                                "Deletion could not be verified "
-                                "in Supabase."
-                            )
-                        else:
-                            # Remove a prepared browser download
-                            # for the deleted report.
-                            prepared_download = (
-                                st.session_state.get(
-                                    "_cloud_download_v1"
-                                )
-                            )
-
-                            if (
-                                isinstance(prepared_download, dict)
-                                and prepared_download.get("filename")
-                                == selected_cloud_delete
-                            ):
-                                st.session_state.pop(
-                                    "_cloud_download_v1",
-                                    None,
-                                )
-
-                            st.success(
-                                "Cloud report deleted successfully: "
-                                + deletion_result["filename"]
-                            )
-
-                            st.session_state[
-                                "_cloud_deleted_notice_v1"
-                            ] = deletion_result["filename"]
-
-                            st.rerun()
-
-                    except Exception:
-                        st.error(
-                            "Unable to delete the selected "
-                            "cloud report."
-                        )
-
-    except Exception:
-        st.error(
-            "Unable to retrieve cloud reports for deletion."
-        )
-
-    # END SUPABASE_REPORT_DELETE_UI_V1
-
-
-
-
-    st.subheader("Delete Saved Report")
-
-    st.warning(
-        "Deleting a report is permanent. Only reports that are "
-        "not active in this session can be deleted."
-    )
-
-    active_report_paths = set()
-
-    for session_key in [
-        "batch_results",
-        "investigation_results",
-    ]:
-        session_result = st.session_state.get(session_key)
-
-        if isinstance(session_result, dict):
-            report_path = session_result.get("output_path")
-
-            if report_path:
-                active_report_paths.add(
-                    str(Path(report_path).resolve())
+            if report_type != "Prediction":
+                st.caption(
+                    "Investigation reports can be downloaded. Only prediction "
+                    "reports can be loaded into the dashboard."
                 )
 
-            source_path = session_result.get("source_report")
-
-            if source_path:
-                active_report_paths.add(
-                    str(Path(source_path).resolve())
-                )
-
-    if report_inventory.empty:
-        st.info(
-            "There are no reports available for deletion."
-        )
-
-    else:
-        report_options = report_inventory["Filename"].tolist()
-
-        selected_report = st.selectbox(
-            "Select a report",
-            options=report_options,
-            key="report_to_delete",
-        )
-
-        selected_path = REPORT_DIR / selected_report
-
-        report_is_active = (
-            str(selected_path.resolve()) in active_report_paths
-        )
-
-        if report_is_active:
-            st.info(
-                "This report is currently active and cannot be deleted."
-            )
-
-        selected_details = report_inventory.loc[
-            report_inventory["Filename"] == selected_report
-        ].iloc[0]
-
-        st.write(
-            "Selected report:",
-            selected_details["Filename"],
-        )
-        st.write(
-            "Report type:",
-            selected_details["Report Type"],
-        )
-        st.write(
-            "File size:",
-            f"{selected_details['Size (MB)']:.2f} MB",
-        )
-
-        with st.form("delete_report_form"):
-            confirmed = st.checkbox(
-                "I understand that deleting this report is permanent.",
-                value=False,
-            )
-
-            delete_clicked = st.form_submit_button(
-                "Delete Selected Report",
-                disabled=report_is_active,
-            )
-
-        if delete_clicked:
-            if not confirmed:
-                st.error(
-                    "You must confirm deletion before continuing."
-                )
-
-            else:
+            if load_clicked:
                 try:
-                    result = delete_generated_report(
-                        report_dir=REPORT_DIR,
-                        filename=selected_report,
-                        active_reports=list(active_report_paths),
-                        confirmed=True,
-                    )
+                    from src.saved_report_loader import load_saved_prediction_report
 
-                    st.success(
-                        "Report deleted: " + result["filename"]
+                    report_path = selected_path
+                    if report_source == "Cloud":
+                        from src.cloud_report_download import download_cloud_report
+
+                        if report_path.is_symlink():
+                            raise ValueError("Invalid local report cache.")
+                        if not report_path.is_file():
+                            download_result = download_cloud_report(selected_report)
+                            report_path = Path(download_result["local_path"])
+
+                    with st.spinner("Loading prediction report..."):
+                        loaded_results = load_saved_prediction_report(
+                            report_path=report_path,
+                            reports_dir=REPORT_DIR,
+                            chunk_size=50000,
+                        )
+                    st.session_state["batch_results"] = loaded_results
+                    st.session_state.pop("investigation_results", None)
+                    st.session_state["_report_loaded_notice"] = (
+                        f"Prediction report loaded: {selected_report}"
                     )
                     st.rerun()
-
                 except Exception as error:
-                    st.error(
-                        f"Unable to delete report: {error}"
+                    st.error(f"Unable to load the selected report: {error}")
+
+            if prepare_download:
+                try:
+                    from src.cloud_report_download import download_cloud_report_bytes
+
+                    with st.spinner("Retrieving cloud report..."):
+                        content = download_cloud_report_bytes(selected_report)
+                    st.session_state["_cloud_download_v1"] = {
+                        "account_id": account_id,
+                        "filename": selected_report,
+                        "content": content,
+                    }
+                except Exception:
+                    st.session_state.pop("_cloud_download_v1", None)
+                    st.error("Unable to prepare the selected cloud report.")
+
+            if report_source == "Cloud":
+                prepared = st.session_state.get("_cloud_download_v1")
+                if (
+                    isinstance(prepared, dict)
+                    and prepared.get("account_id") == account_id
+                    and prepared.get("filename") == selected_report
+                ):
+                    st.download_button(
+                        "Download CSV",
+                        data=prepared["content"],
+                        file_name=selected_report,
+                        mime="text/csv",
+                        key="download_managed_cloud_report",
                     )
+
+            st.divider()
+            if report_is_active:
+                st.info("This report is active in your session and cannot be deleted.")
+
+            with st.form(
+                f"managed_report_delete_form_{report_source}_{selected_report}"
+            ):
+                confirmed = st.checkbox(
+                    "I understand that deleting this report is permanent.",
+                    value=False,
+                    key=f"confirm_delete_{report_source}_{selected_report}",
+                )
+                delete_clicked = st.form_submit_button(
+                    "Delete Selected Report",
+                    disabled=report_is_active,
+                )
+
+            if delete_clicked:
+                if not confirmed:
+                    st.error("Confirm deletion before continuing.")
+                else:
+                    try:
+                        if report_source == "Cloud":
+                            from src.cloud_report_delete import delete_cloud_report
+
+                            delete_cloud_report(
+                                filename=selected_report,
+                                active_reports=list(active_report_paths),
+                                confirmed=True,
+                            )
+                        else:
+                            delete_generated_report(
+                                report_dir=REPORT_DIR,
+                                filename=selected_report,
+                                active_reports=list(active_report_paths),
+                                confirmed=True,
+                            )
+                        st.session_state.pop("_cloud_download_v1", None)
+                        st.session_state["_report_deleted_notice"] = (
+                            f"Report deleted from {report_source.lower()} storage: "
+                            f"{selected_report}"
+                        )
+                        st.rerun()
+                    except Exception as error:
+                        st.error(f"Unable to delete the selected report: {error}")
