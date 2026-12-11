@@ -11,7 +11,6 @@ The system combines a trained **XGBoost classification pipeline** with an intera
 
 **Dataset:** [PaySim Financial Dataset](https://www.kaggle.com/datasets/ealaxi/paysim1)
 
-> **Access Notice:** The live application uses Google authentication with an authorized-email allowlist. Dashboard access is restricted to approved Google accounts.
 
 ---
 
@@ -37,6 +36,7 @@ The final XGBoost model achieved the following results on its recorded chronolog
 | Decision threshold | 0.99 |
 
 These results describe evaluation on the PaySim dataset, not verified performance on real banking transactions.
+
 
 ## 2. Project Objectives
 
@@ -166,7 +166,7 @@ Chronological splitting provides a more realistic temporal evaluation than rando
 
 XGBoost is an ensemble machine learning algorithm based on gradient-boosted decision trees. It is particularly effective for many structured, tabular classification problems.
 
-The project also documents experiments and comparisons involving other classification approaches, including Logistic Regression, Balanced Random Forest and CatBoost.
+The project also documents validation comparisons involving Logistic Regression, Balanced Random Forest, CatBoost and LightGBM.
 
 ### XGBoost configuration
 
@@ -234,7 +234,7 @@ The test results demonstrate strong discrimination on the held-out PaySim data. 
 The presentation notebooks are in `Notebooks/` and run in this order:
 
 1. `01_Exploratory_Data_Analysis.ipynb` preserves the original full-dataset EDA charts and descriptive findings in a separate notebook.
-2. `02_Model_Development.ipynb` trains XGBoost, CatBoost, logistic regression, and balanced random forest on the same chronological training period. It chooses a model and threshold from validation results, presents that model's feature importance, and evaluates only that model on the held-out test period. SHAP then shows how individual features contribute to the selected model's fraud probabilities across a validation sample and two example test transactions.
+2. `02_Model_Development.ipynb` trains XGBoost, CatBoost, LightGBM, logistic regression, and balanced random forest on the same chronological training period. It chooses a model and threshold from validation results, presents that model's feature importance, and evaluates only that model on the held-out test period. SHAP then shows how individual features contribute to the selected model's fraud probabilities across a validation sample and two example test transactions.
 
 Install notebook dependencies with `pip install -r requirements-notebooks.txt` from the project root, then open the notebooks in VS Code. The raw PaySim CSV is expected at `Data/Raw/Financial_Fraud_Detection.csv`.
 
@@ -248,9 +248,9 @@ The trained model is deployed as an interactive Streamlit web application.
 
 The application provides five main functional sections.
 
-### 8.1 Home — Model Overview
+### 8.1 Home (Model Overview)
 
-The Home page introduces Fraud Intelligence and displays model information, including:
+The Overview page introduces Fraud Intelligence and displays model information, including:
 
 1. Detection algorithm
 2. Decision threshold
@@ -258,9 +258,12 @@ The Home page introduces Fraud Intelligence and displays model information, incl
 4. Latest analysis snapshot
 5. Summary of analyzed and flagged transactions
 
-### 8.2 Detect — Fraud Detection
+![The Overview Page](image-2.png)
 
-The Fraud Detection page allows users to upload compatible CSV files and generate batch predictions.
+
+### 8.2 Upload File (Fraud Detection)
+
+The Upload File page allows users to upload compatible CSV files and generate batch predictions.
 
 The prediction workflow:
 
@@ -272,13 +275,26 @@ The prediction workflow:
 6. Displays prediction results and summary statistics.
 7. Supports saving prediction reports for subsequent review.
 
-### 8.3 Charts — Fraud Analytics
+
+![the Upload File Page](image-3.png)
+ 
+
+
+### 8.3 Charts (Fraud Analytics)
 
 The Fraud Analytics page helps users examine transaction patterns and prediction outcomes through interactive visualizations.
 
 It supports analysis of fraud-related metrics, transaction distributions, risk patterns, and flagged transaction values.
 
-### 8.4 Review — Transaction Investigation
+
+![Fraud Analytics Page](image-4.png)
+![Section 2](image-5.png)
+![Section 3](image-6.png)
+![Section 3](image-7.png)
+![Section 3](image-8.png)
+
+
+### 8.4 Review (Transaction Investigation)
 
 The Transaction Investigation section supports closer examination of suspicious transactions.
 
@@ -286,7 +302,10 @@ Users can filter and review transaction records using available investigation cr
 
 The purpose is to help analysts prioritize records requiring further assessment.
 
-### 8.5 Reports — Report Management
+
+![The Transaction Page](image-9.png)
+
+### 8.5 Reports (Report Management)
 
 The Report Management page allows authenticated users to work with previously generated analysis reports.
 
@@ -299,6 +318,8 @@ Supported workflows include:
 5. Protecting an active report from accidental deletion
 
 Report management integrates with Supabase cloud storage.
+
+![Report Management page](image-10.png)
 
 ## 9. Application Architecture
 
@@ -347,24 +368,6 @@ Fraud Intelligence separates machine learning development, prediction logic, das
 Authentication is managed through Google's sign-in flow and an application-level approved-email allowlist.
 
 Cloud report access is scoped to the authenticated user's account identifier.
-
-
-
-## Application Screenshots
-
-### Model Overview
-
-The Fraud Intelligence dashboard displays the XGBoost model,
-decision threshold, input features and analysis summary.
-
-![Fraud Intelligence Model Overview](image.png)
-
-### Supabase Cloud Report Management
-
-Fraud Intelligence supports account-specific report storage,
-retrieval and management using Supabase.
-
-![Supabase Cloud Reports](image-1.png)
 
 
 ### Project structure
@@ -434,8 +437,6 @@ The structure above summarizes the principal development components. Local datas
 
 Fraud Intelligence uses Streamlit's Google authentication integration.
 
-Only Google accounts included in the application's authorized-email configuration can access the dashboard for now.
-
 Authentication is required before accessing the application's protected functionality.
 
 ### Supabase integration
@@ -466,16 +467,13 @@ The cloud reporting workflow applies a **20 MB CSV upload limit**.
 | Jupyter Notebook | Exploratory data analysis and model experimentation |
 | VS Code | Python development environment |
 | Git and GitHub | Version control and project documentation |
-| CatBoost and imbalanced-learn | Additional validation-only model candidates |
+| CatBoost, LightGBM and imbalanced-learn | Additional validation-only model candidates |
 | SHAP | Global and individual explanations of the selected model |
 | Streamlit | Interactive web application |
 | Google OAuth | Account authentication |
 | Supabase | Cloud report storage |
 | Streamlit Community Cloud | Web application deployment |
 
-## 12. Live Demonstration
-
-**Application URL:** https://fraud-intelligence1.streamlit.app
 
 ### Demonstration workflow
 

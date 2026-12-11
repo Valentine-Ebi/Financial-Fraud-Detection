@@ -1,6 +1,7 @@
 -r requirements.txt
 matplotlib>=3.9
 catboost>=1.2
+lightgbm>=4.0
 imbalanced-learn>=0.14
 ipykernel>=6.29
 shap>=0.47
